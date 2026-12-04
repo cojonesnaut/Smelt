@@ -17,6 +17,8 @@ final class PDFImagesStore: ObservableObject {
     @Published var sharedRange = "" { didSet { clearOutcomes() } }
     /// PNG only: keep what the page doesn't paint transparent.
     @Published var transparent = false
+    /// Put each PDF's images in a new "name (images)" folder rather than straight next to the PDF.
+    @Published var folderPerPDF = true
     @Published var location: OutputLocation = .sameFolder
     @Published var showInFinder = true
     @Published var isConverting = false
@@ -81,18 +83,19 @@ final class PDFImagesStore: ObservableObject {
             folder = chosen
         }
         let dpi = dpi.rounded()
-        let folders = PDFImageJob.folders(for: files.map(\.url), into: folder)
+        let sources = files.map { (url: $0.url, pages: pages(for: $0) ?? [], pageCount: $0.pageCount) }
+        let plan = PDFImageJob.plan(sources, into: folder, folderPerPDF: folderPerPDF, format: format)
         var largest = 1
-        let items = zip(files, folders).map { file, folder in
-            let pages = pages(for: file) ?? []
-            for index in pages {
+        let items = zip(files, zip(sources, plan)).map { file, planned in
+            let (source, output) = planned
+            for index in source.pages {
                 if let page = file.document.page(at: index) {
                     let size = PDFImageJob.pixelSize(of: page, dpi: dpi)
                     largest = max(largest, min(size.width * size.height, PDFImageJob.maxPixels))
                 }
             }
-            return PDFImageJob.Item(source: file.url, password: file.password, pages: pages, pageCount: file.pageCount,
-                                    folder: folder, baseName: file.url.deletingPathExtension().lastPathComponent)
+            return PDFImageJob.Item(source: file.url, password: file.password, pages: source.pages,
+                                    destinations: output.destinations, folder: output.folder)
         }
         let ids = files.map(\.id)
         let job = PDFImageJob(items: items, format: format, dpi: dpi, jpegQuality: Int((jpegQuality * 100).rounded()),
@@ -109,11 +112,16 @@ final class PDFImagesStore: ObservableObject {
             var written: [URL] = [], failed: [String] = []
             for (i, outcome) in outcomes.enumerated() {
                 if let index = files.firstIndex(where: { $0.id == ids[i] }) { files[index].outcome = outcome }
-                switch outcome {
-                case .written: written.append(folders[i])
-                case .failed(let count):
-                    failed.append(items[i].source.lastPathComponent)
-                    if count > 0 { written.append(folders[i]) } else { try? FileManager.default.removeItem(at: folders[i]) }
+                let item = items[i]
+                if case .failed(let count) = outcome {
+                    failed.append(item.source.lastPathComponent)
+                    // Don't leave an empty folder behind.
+                    if count == 0, let folder = item.folder { try? FileManager.default.removeItem(at: folder) }
+                }
+                if let folder = item.folder {
+                    if FileManager.default.fileExists(atPath: folder.path) { written.append(folder) }
+                } else {
+                    written += item.destinations.filter { FileManager.default.fileExists(atPath: $0.path) }
                 }
             }
             if reveal, !written.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(written) }
@@ -199,10 +207,18 @@ struct PDFImagesOptionsPanel: View {
                     }
                     OptionDivider()
                     SaveToOption(id: "pdfImagesSaveTo", location: $store.location,
-                                 caption: "Each PDF's pages go into a new folder, “name (images)”, as “name p1.\(store.format.fileExtension)”, “name p2.\(store.format.fileExtension)”… (zero-padded, so they sort in order). Originals are never changed, and existing files are never overwritten.")
+                                 caption: "Images are named “name p1.\(store.format.fileExtension)”, “name p2.\(store.format.fileExtension)”… (zero-padded, so they sort in order). Originals are never changed, and existing files are never overwritten.")
+                    OptionDivider()
+                    OptionToggle(title: "Folder for Each PDF", isOn: $store.folderPerPDF,
+                                 on: "Each PDF's images go into a new folder named after it, “name (images)”, so they don't mix with other files.",
+                                 off: store.location == .sameFolder
+                                     ? "Images are saved next to each PDF, without a folder of their own."
+                                     : "Images are saved straight into the chosen folder, without a folder for each PDF.")
                     OptionDivider()
                     OptionToggle(title: "Show Files in Finder", isOn: $store.showInFinder,
-                                 on: "The new folders are selected in Finder when converting finishes.",
+                                 on: store.folderPerPDF
+                                     ? "The new folders are selected in Finder when converting finishes."
+                                     : "The new images are selected in Finder when converting finishes.",
                                  off: "Finder isn't opened after converting.")
                 }
                 .padding(.horizontal, 16)

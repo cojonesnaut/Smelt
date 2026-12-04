@@ -69,7 +69,8 @@ Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compres
 - **Resolution**: 72–600 DPI, with 72, 150 and 300 presets (default 150). The options show the pixel size the first page will come out at.
 - Pages are rendered as a PDF viewer shows them: crop box, page rotation and annotations applied, with antialiased text. Images are sRGB with the profile embedded and record their DPI.
 - **Transparent Background** (PNG, off by default): leaves what the PDF doesn't paint transparent instead of white.
-- Each PDF's pages go into a new folder, `name (images)`, next to the original or in a folder you choose, as `name p01.png`, `name p02.png`… numbered with as many digits as the page count needs. Existing folders are never overwritten. Pages render in parallel, a few at a time so memory stays bounded.
+- Images are named `name p01.png`, `name p02.png`…, numbered with as many digits as the page count needs, and saved next to the original or in a folder you choose. Existing files are never overwritten. Pages render in parallel, a few at a time so memory stays bounded.
+- **Folder for Each PDF** (on by default): each PDF's images go into a new folder named after it, `name (images)`, so they don't mix with other files. Turn it off to save the images straight next to the PDF.
 
 ### HEIC to JPG
 

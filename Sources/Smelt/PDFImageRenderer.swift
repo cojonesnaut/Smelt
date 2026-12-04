@@ -10,7 +10,7 @@ enum PDFImageFormat: String, CaseIterable, Sendable {
     var fileExtension: String { self == .png ? "png" : "jpg" }
 }
 
-/// Renders PDF pages to PNG or JPEG images, one folder per PDF. Runs off the main thread, a few pages
+/// Renders PDF pages to PNG or JPEG images, in a new folder per PDF or next to it. Runs off the main thread, a few pages
 /// at a time, each worker with its own copy of the PDF (PDFKit documents aren't meant to be drawn from
 /// several threads at once).
 /// - Pages are drawn as a PDF viewer shows them: crop box, page rotation and annotations applied,
@@ -21,12 +21,11 @@ struct PDFImageJob: @unchecked Sendable {
     struct Item {
         let source: URL
         let password: String?
-        /// Zero-based pages to render.
+        /// Zero-based pages to render, and where each one's image goes.
         let pages: [Int]
-        let pageCount: Int
-        /// The folder the images go in; created by `run`.
-        let folder: URL
-        let baseName: String
+        let destinations: [URL]
+        /// The new folder the images go in, created by `run`; nil when they go into an existing folder.
+        let folder: URL?
     }
 
     let items: [Item]
@@ -59,6 +58,38 @@ struct PDFImageJob: @unchecked Sendable {
         }
     }
 
+    /// Where each PDF's images go. With `folderPerPDF`, in a new `<name> (images)` folder (numbered when
+    /// taken) as `<name> p01.png`…; otherwise straight into the PDF's folder or `folder`, each image
+    /// numbered when its name is taken (`<name> p01 2.png`).
+    static func plan(_ sources: [(url: URL, pages: [Int], pageCount: Int)], into folder: URL?,
+                     folderPerPDF: Bool, format: PDFImageFormat) -> [(folder: URL?, destinations: [URL])] {
+        if folderPerPDF {
+            return zip(sources, folders(for: sources.map(\.url), into: folder)).map { source, dir in
+                let base = source.url.deletingPathExtension().lastPathComponent
+                return (dir, source.pages.map {
+                    dir.appendingPathComponent(fileName(base: base, page: $0, pageCount: source.pageCount, format: format))
+                })
+            }
+        }
+        var taken = Set<String>()
+        return sources.map { source in
+            let dir = folder ?? source.url.deletingLastPathComponent()
+            let base = source.url.deletingPathExtension().lastPathComponent
+            return (nil, source.pages.map { page in
+                let name = fileName(base: base, page: page, pageCount: source.pageCount, format: format)
+                let stem = (name as NSString).deletingPathExtension
+                var candidate = dir.appendingPathComponent(name)
+                var n = 2
+                while taken.contains(candidate.path.lowercased()) || FileManager.default.fileExists(atPath: candidate.path) {
+                    candidate = dir.appendingPathComponent("\(stem) \(n)").appendingPathExtension(format.fileExtension)
+                    n += 1
+                }
+                taken.insert(candidate.path.lowercased())
+                return candidate
+            })
+        }
+    }
+
     /// "Report p07.png": the page number padded to the width of the page count.
     static func fileName(base: String, page: Int, pageCount: Int, format: PDFImageFormat) -> String {
         let digits = String(pageCount).count
@@ -82,9 +113,10 @@ struct PDFImageJob: @unchecked Sendable {
         await Task.detached(priority: .userInitiated) {
             var ready = [Bool](repeating: false, count: items.count)
             for (i, item) in items.enumerated() {
-                ready[i] = (try? FileManager.default.createDirectory(at: item.folder, withIntermediateDirectories: false)) != nil
+                guard let folder = item.folder else { ready[i] = true; continue }
+                ready[i] = (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)) != nil
             }
-            let tasks = items.indices.filter { ready[$0] }.flatMap { i in items[i].pages.map { (item: i, page: $0) } }
+            let tasks = items.indices.filter { ready[$0] }.flatMap { i in items[i].pages.indices.map { (item: i, index: $0) } }
             // Each page in flight holds its bitmap and an encoded copy; keep that under about 1.5 GB.
             let perPage = max(1, largestPixels * 4 * 2)
             let cores = ProcessInfo.processInfo.activeProcessorCount
@@ -100,12 +132,12 @@ struct PDFImageJob: @unchecked Sendable {
                     next += 1
                     lock.unlock()
                     guard t < tasks.count else { return }
-                    let (i, page) = tasks[t]
+                    let (i, k) = tasks[t]
                     if documents[i] == nil {
                         documents = [:]
                         documents[i] = open(items[i])
                     }
-                    let ok = documents[i].map { doc in autoreleasepool { render(page, of: doc, item: items[i]) } } ?? false
+                    let ok = documents[i].map { doc in autoreleasepool { render(items[i].pages[k], of: doc, to: items[i].destinations[k]) } } ?? false
                     lock.lock()
                     if ok { written[i] += 1 }
                     done += 1
@@ -128,7 +160,7 @@ struct PDFImageJob: @unchecked Sendable {
 
     // MARK: One page
 
-    private func render(_ index: Int, of doc: PDFDocument, item: Item) -> Bool {
+    private func render(_ index: Int, of doc: PDFDocument, to destination: URL) -> Bool {
         guard let page = doc.page(at: index) else { return false }
         let (w, h) = Self.pixelSize(of: page, dpi: dpi)
         guard w * h <= Self.maxPixels else { return false }
@@ -167,9 +199,7 @@ struct PDFImageJob: @unchecked Sendable {
         }
         guard let data else { return false }
 
-        let destination = item.folder.appendingPathComponent(
-            Self.fileName(base: item.baseName, page: index, pageCount: item.pageCount, format: format))
-        let temp = item.folder.appendingPathComponent(".\(UUID().uuidString).\(format.fileExtension)")
+        let temp = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(format.fileExtension)")
         do {
             try data.write(to: temp)
             try FileManager.default.moveItem(at: temp, to: destination)
