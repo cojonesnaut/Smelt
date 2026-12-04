@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum AppTool: String {
-    case merge, compress, splitPDF, heicToJPG, compressImages, cropImages
+    case merge, compress, splitPDF, pdfToImages, heicToJPG, compressImages, cropImages
 
     var title: String {
         switch self {
         case .merge: "Merge PDFs"
         case .compress: "Compress PDF"
         case .splitPDF: "Split PDF"
+        case .pdfToImages: "PDF to Images"
         case .heicToJPG: "HEIC to JPG"
         case .compressImages: "Compress Images"
         case .cropImages: "Crop Images"
@@ -125,8 +126,13 @@ struct ToolsPanel: View {
                             CompressToolIcon().scaleEffect(0.92)
                         }
                     }
-                    ToolTile(title: "Split", selected: current == .splitPDF) { select(.splitPDF) } icon: {
-                        SplitToolIcon().scaleEffect(0.92)
+                    HStack(alignment: .top, spacing: 0) {
+                        ToolTile(title: "Split", selected: current == .splitPDF) { select(.splitPDF) } icon: {
+                            SplitToolIcon().scaleEffect(0.92)
+                        }
+                        ToolTile(title: "To Images", selected: current == .pdfToImages) { select(.pdfToImages) } icon: {
+                            PDFImagesToolIcon().scaleEffect(0.92)
+                        }
                     }
                 }
             }

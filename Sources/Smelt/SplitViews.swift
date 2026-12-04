@@ -3,7 +3,12 @@ import PDFKit
 
 @MainActor
 final class SplitStore: ObservableObject {
-    @Published var files: [PDFListFile] = []
+    @Published var files: [PDFListFile] = [] {
+        // A row's range was edited: earlier results no longer describe what the tool would write.
+        didSet {
+            if files.map(\.id) == oldValue.map(\.id), files.map(\.pageRange) != oldValue.map(\.pageRange) { clearOutcomes() }
+        }
+    }
     @Published var mode: SplitMode = .extract { didSet { clearOutcomes() } }
     /// The range for every PDF whose own range is empty.
     @Published var sharedRange = "" { didSet { clearOutcomes() } }

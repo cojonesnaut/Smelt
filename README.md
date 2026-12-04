@@ -2,7 +2,7 @@
 
 # Smelt
 
-A small native macOS app that melts files down: it merges, compresses and splits PDFs, compresses images, crops batches of images to the same area, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
+A small native macOS app that melts files down: it merges, compresses and splits PDFs and turns their pages into images, compresses images, crops batches of images to the same area, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
 
 <p align="center"><img src="docs/screenshots/compress-images.png" width="860" alt="Smelt compressing a batch of JPEG, PNG and HEIC images in dark mode"></p>
 
@@ -20,7 +20,7 @@ Or open it once, then go to **System Settings → Privacy & Security** and click
 
 ## Features
 
-Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress, Split** and **Image Tools → HEIC to JPG, Compress, Crop**.
+Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress, Split, To Images** and **Image Tools → HEIC to JPG, Compress, Crop**.
 
 - A light/dark switcher in the window; the app follows the system until you choose.
 - A Liquid Glass app icon that adapts to the Default, Dark, Clear and Tinted icon styles.
@@ -58,6 +58,18 @@ Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compres
 - Type a range once in the options for every PDF, or give a PDF its own in its row. Each row shows how many files it will write.
 - Pages are copied as they are, never re-rendered, so text, links, annotations and page sizes are kept. The new PDFs aren't password protected.
 - Saves `name (pages 1-3).pdf`, `name (part 1).pdf` or `name (page 1).pdf` next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
+
+### PDF to Images
+
+<img src="docs/screenshots/pdf-to-images.png" width="720" alt="PDF to Images with five PDFs, page ranges and PNG at 150 DPI">
+
+- Add PDFs by drag and drop, with Add Files, or as a whole folder. Asks for the password when a PDF is encrypted.
+- Converts every page, or a range: one for every PDF in the options, or one per PDF in its row.
+- **Format**: PNG (lossless) or JPEG, encoded with the app's own jpegli encoder at the quality you choose (50–100%).
+- **Resolution**: 72–600 DPI, with 72, 150 and 300 presets (default 150). The options show the pixel size the first page will come out at.
+- Pages are rendered as a PDF viewer shows them: crop box, page rotation and annotations applied, with antialiased text. Images are sRGB with the profile embedded and record their DPI.
+- **Transparent Background** (PNG, off by default): leaves what the PDF doesn't paint transparent instead of white.
+- Each PDF's pages go into a new folder, `name (images)`, next to the original or in a folder you choose, as `name p01.png`, `name p02.png`… numbered with as many digits as the page count needs. Existing folders are never overwritten. Pages render in parallel, a few at a time so memory stays bounded.
 
 ### HEIC to JPG
 
