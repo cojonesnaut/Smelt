@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTool: String {
-    case merge, compress, heicToJPG, compressImages
+    case merge, compress, heicToJPG, compressImages, cropImages
 
     var title: String {
         switch self {
@@ -9,6 +9,7 @@ enum AppTool: String {
         case .compress: "Compress PDF"
         case .heicToJPG: "HEIC to JPG"
         case .compressImages: "Compress Images"
+        case .cropImages: "Crop Images"
         }
     }
 }
@@ -124,12 +125,17 @@ struct ToolsPanel: View {
                 }
             }
             section("Image Tools") {
-                HStack(alignment: .top, spacing: 0) {
-                    ToolTile(title: "HEIC to JPG", selected: current == .heicToJPG) { select(.heicToJPG) } icon: {
-                        HEICToolIcon().scaleEffect(0.92)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ToolTile(title: "HEIC to JPG", selected: current == .heicToJPG) { select(.heicToJPG) } icon: {
+                            HEICToolIcon().scaleEffect(0.92)
+                        }
+                        ToolTile(title: "Compress", selected: current == .compressImages) { select(.compressImages) } icon: {
+                            ImageCompressToolIcon().scaleEffect(0.92)
+                        }
                     }
-                    ToolTile(title: "Compress", selected: current == .compressImages) { select(.compressImages) } icon: {
-                        ImageCompressToolIcon().scaleEffect(0.92)
+                    ToolTile(title: "Crop", selected: current == .cropImages) { select(.cropImages) } icon: {
+                        CropToolIcon().scaleEffect(0.92)
                     }
                 }
             }

@@ -8,6 +8,7 @@ struct SmeltApp: App {
     @StateObject private var heic = HEICStore()
     @StateObject private var compress = CompressStore()
     @StateObject private var images = ImageCompressStore()
+    @StateObject private var crop = CropStore()
     @StateObject private var tools = ToolState()
 
     /// The list the menu commands act on: whichever tool the window is showing.
@@ -17,6 +18,7 @@ struct SmeltApp: App {
         case .compress: compress
         case .heicToJPG: heic
         case .compressImages: images
+        case .cropImages: crop
         }
     }
 
@@ -27,6 +29,7 @@ struct SmeltApp: App {
                 .environmentObject(heic)
                 .environmentObject(compress)
                 .environmentObject(images)
+                .environmentObject(crop)
                 .environmentObject(tools)
                 .frame(minWidth: 940, minHeight: 640)
                 .onOpenURL { store.add(urls: [$0]) }
@@ -74,6 +77,7 @@ extension MergeStore: FileListTool {
 extension HEICStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 extension CompressStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 extension ImageCompressStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
+extension CropStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -102,6 +106,7 @@ struct ContentView: View {
     @EnvironmentObject private var heic: HEICStore
     @EnvironmentObject private var compress: CompressStore
     @EnvironmentObject private var images: ImageCompressStore
+    @EnvironmentObject private var crop: CropStore
     @EnvironmentObject private var tools: ToolState
 
     var body: some View {
@@ -114,6 +119,7 @@ struct ContentView: View {
                     case .compress: CompressPanel()
                     case .heicToJPG: HEICPanel()
                     case .compressImages: ImageCompressPanel()
+                    case .cropImages: CropPanel()
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: 10).fill(Theme.panel))
@@ -123,6 +129,7 @@ struct ContentView: View {
                     case .compress: CompressOptionsPanel()
                     case .heicToJPG: HEICOptionsPanel()
                     case .compressImages: ImageCompressOptionsPanel()
+                    case .cropImages: CropOptionsPanel()
                     }
                 }
                 .frame(width: 396)
@@ -159,6 +166,14 @@ struct ContentView: View {
             Button("OK") { images.errorMessage = nil }
         } message: {
             Text(images.errorMessage ?? "")
+        }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { crop.errorMessage != nil },
+            set: { if !$0 { crop.errorMessage = nil } }
+        )) {
+            Button("OK") { crop.errorMessage = nil }
+        } message: {
+            Text(crop.errorMessage ?? "")
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { heic.errorMessage != nil },

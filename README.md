@@ -2,7 +2,7 @@
 
 # Smelt
 
-A small native macOS app that melts files down: it merges and compresses PDFs, compresses images, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
+A small native macOS app that melts files down: it merges and compresses PDFs, compresses images, crops batches of images to the same area, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
 
 <p align="center"><img src="docs/screenshots/compress-images.png" width="860" alt="Smelt compressing a batch of JPEG, PNG and HEIC images in dark mode"></p>
 
@@ -20,7 +20,7 @@ Or open it once, then go to **System Settings → Privacy & Security** and click
 
 ## Features
 
-Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress** and **Image Tools → HEIC to JPG, Compress**.
+Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress** and **Image Tools → HEIC to JPG, Compress, Crop**.
 
 - A light/dark switcher in the window; the app follows the system until you choose.
 - A Liquid Glass app icon that adapts to the Default, Dark, Clear and Tinted icon styles.
@@ -70,6 +70,22 @@ Compresses images with the app's own Swift ports of proven open-source optimiser
 - **Compression**: a 5–100 slider (default 30, which means JPEG quality 85 and a 256-colour PNG palette with no quality limit). Higher values lower the JPEG quality and shrink the PNG palette.
 - **Keep Metadata** (off by default): when off, only the colour profile, orientation and resolution are kept. HDR gain maps in JPEGs aren't carried over.
 - Saves `name (compressed).ext` next to the original or in a folder you choose. Originals are never changed, and an image that wouldn't get smaller isn't saved. Images compress in parallel.
+
+### Crop Images
+
+<img src="docs/screenshots/crop-images.png" width="720" alt="Crop Images with a 16:9 crop drawn on a photo and six cropped images in the filmstrip">
+
+Crops the same area out of every image in the list: screenshots, scans, frames, photos.
+
+- Add JPEG, PNG, HEIC, WebP, AVIF, BMP or TIFF images by drag and drop, with Add Files, or as a whole folder.
+- Draw the area on any image: drag to draw it, drag inside to move it, drag a handle or edge to resize it. ← and → step through the images with the crop in place, and Delete removes one from the list.
+- **Aspect ratio**: Free, Original, 1:1, 4:3, 3:2 or 16:9, turned portrait with the button beside them. Picking a ratio with no crop drawn selects the largest area of that shape.
+- **X, Y, W, H** fields in pixels for exact values.
+- **Images of other sizes**: keep the same size in pixels, attached to a corner, an edge or the centre you choose, or cover the same proportion of each image. Badges under the thumbnails show which images the crop will be trimmed to fit, or will miss and skip.
+- **Lossless JPEG** (on by default): JPEGs are cropped without re-encoding, by copying their compressed 8×8 blocks as `jpegtran -crop` does, so no quality is lost. The crop's left and top edges move out to the block grid to allow this, by up to 15 pixels. Turn it off to crop exactly and re-encode at quality 92.
+- PNG, TIFF and BMP are cropped losslessly too, HEIC is re-encoded at high quality, and WebP becomes JPEG (PNG if transparent). Orientation and the colour profile are kept; HDR gain maps aren't.
+- **Keep Metadata** (on by default): the EXIF size is updated and the embedded thumbnail dropped, so Finder doesn't show the uncropped picture. When off, only orientation, resolution and the colour profile are kept.
+- Saves `name (cropped).ext` next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
 
 ## Build
 

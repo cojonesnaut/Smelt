@@ -50,6 +50,36 @@ struct JPEGCoefficients {
             components[i] = c
         }
     }
+
+    /// Width and height of one MCU in pixels: the grid a lossless crop's left and top edges must sit on.
+    var mcuPixelSize: (width: Int, height: Int) { (8 * maxH, 8 * maxV) }
+
+    /// The area `x, y, width, height` (stored pixels) without decoding, as `jpegtran -crop` does: the
+    /// blocks inside it are copied as they are, so not a single coefficient changes. `x` and `y` must be
+    /// multiples of `mcuPixelSize`; the right and bottom edges can be anywhere, since decoders discard
+    /// whatever of the last blocks lies past the image size. Nil when the area doesn't fit.
+    func cropped(x: Int, y: Int, width: Int, height: Int) -> JPEGCoefficients? {
+        let mcu = mcuPixelSize
+        guard x >= 0, y >= 0, width > 0, height > 0, x % mcu.width == 0, y % mcu.height == 0,
+              x + width <= self.width, y + height <= self.height else { return nil }
+        var out = JPEGCoefficients(width: width, height: height,
+                                   components: components.map { .init(id: $0.id, h: $0.h, v: $0.v, quantTable: $0.quantTable) })
+        out.quantTables = quantTables
+        out.markers = markers
+        out.isProgressive = isProgressive
+        out.layOut()
+        for (src, dst) in zip(components, out.components) {
+            let left = x / mcu.width * src.h, top = y / mcu.height * src.v
+            let columns = min(dst.blocksWide, src.blocksWide - left)
+            guard columns > 0 else { continue }
+            for row in 0..<min(dst.blocksHigh, src.blocksHigh - top) {
+                let from = src.coefficients.pointer + ((top + row) * src.blocksWide + left) * 64
+                let to = dst.coefficients.pointer + row * dst.blocksWide * 64
+                to.update(from: from, count: columns * 64)
+            }
+        }
+        return out
+    }
 }
 
 /// Zeroed storage for coefficients, shared by reference so codecs can work on raw pointers.

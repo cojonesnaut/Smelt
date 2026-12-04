@@ -180,12 +180,17 @@ struct ImageCompressionJob: Sendable {
         return second.count <= first.count ? second : first
     }
 
+    private func markers(from original: [(marker: UInt8, payload: Data)], data: Data,
+                         reencoded: Bool) -> [(marker: UInt8, payload: Data)] {
+        Self.keptMarkers(from: original, data: data, reencoded: reencoded, keepMetadata: keepMetadata)
+    }
+
     /// Segments to keep. By default only the colour profile and a minimal
     /// EXIF with orientation and resolution (plus JFIF, and Adobe's colour-transform flag when the
     /// coefficients are kept). With "keep metadata", everything except the multi-picture index, whose
     /// offsets would point at nothing.
-    private func markers(from original: [(marker: UInt8, payload: Data)], data: Data,
-                         reencoded: Bool) -> [(marker: UInt8, payload: Data)] {
+    static func keptMarkers(from original: [(marker: UInt8, payload: Data)], data: Data,
+                            reencoded: Bool, keepMetadata: Bool) -> [(marker: UInt8, payload: Data)] {
         func starts(_ payload: Data, _ prefix: String) -> Bool { payload.starts(with: Data(prefix.utf8)) }
         if keepMetadata {
             return original.filter { m in
