@@ -12,6 +12,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/Smelt.app"
 ln -s /Applications "$STAGE/Applications"
+cp LICENSE "$STAGE/LICENSE.txt"
 # Use the app icon for the mounted volume too.
 cp Resources/AppIcon.icns "$STAGE/.VolumeIcon.icns"
 SetFile -a C "$STAGE" 2>/dev/null || true

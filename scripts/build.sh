@@ -35,6 +35,7 @@ if [[ -n $SDK_VERSION ]]; then
     -output "$APP/Contents/MacOS/Smelt" "$APP/Contents/MacOS/Smelt" 2>/dev/null || true
 fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 
 # App icon: regenerate when the artwork script changes.
 if [[ ! -f Resources/AppIcon.icns || scripts/make_icon.swift -nt Resources/AppIcon.icns ]]; then
