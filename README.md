@@ -4,6 +4,8 @@
 
 A small native macOS app that melts files down: it merges and compresses PDFs, compresses images, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
 
+<p align="center"><img src="docs/screenshots/compress-images.png" width="860" alt="Smelt compressing a batch of JPEG, PNG and HEIC images in dark mode"></p>
+
 ## Install
 
 Download the DMG from [Releases](../../releases), open it, and drag **Smelt** to **Applications**.
@@ -26,6 +28,8 @@ Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compres
 
 ### Merge
 
+<img src="docs/screenshots/merge.png" width="720" alt="Merge PDFs with four files listed and page-size options">
+
 - Add PDFs and images (PNG, JPEG, HEIC, TIFF, GIF, BMP, WebP) by drag and drop, with the Add Files button, or as a whole folder.
 - Drag rows to reorder. Sort by name or reverse the order from the List menu.
 - Set a page range for each file, e.g. `1-3, 5, 8-`, or `5-1` for reverse order.
@@ -36,12 +40,16 @@ Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compres
 
 ### Compress
 
+<img src="docs/screenshots/compress-pdf.png" width="720" alt="Compress PDF showing the savings for four PDFs">
+
 - **Compression**: a DPI slider (72–300). The PDF is rewritten object by object: images shown above the chosen DPI are downscaled, but only when that makes them clearly smaller; every other image keeps its original bytes, and text, fonts, links, bookmarks and forms are carried over losslessly. Small objects are packed into compressed object streams, which alone often saves 40% on text-heavy PDFs. Images are re-encoded with the app's own JPEG encoder (4:2:0, per-image optimised Huffman tables, no restart markers), which makes noticeably smaller files than macOS's built-in encoder at the same quality; JPEGs stored at a needlessly high quality are re-encoded even when they don't need downscaling, if that saves at least 10%.
 - **Adaptive** (on by default): picks a DPI for each PDF from its own image density, about half of it, between 120 and 200 DPI.
 - **Mixed Raster Content (MRC)**: scanned text pages are rebuilt as a sharp 1-bit text layer over a low-resolution background, which can save a lot more on scans. Screenshots, charts and photos are detected and left to normal compression. Rebuilt pages lose any searchable text.
 - Saves `name (compressed).pdf` next to the original or in a folder you choose. Originals are never changed, and a PDF that wouldn't get smaller isn't saved. Each file shows its saving in the list.
 
 ### HEIC to JPG
+
+<img src="docs/screenshots/heic-to-jpg.png" width="720" alt="HEIC to JPG with three photos and the conversion options">
 
 - Add HEIC/HEIF photos or folders by drag and drop or with Add Files.
 - Set the JPG quality (50–100%) and choose whether to keep the photo's metadata (date, location, camera).

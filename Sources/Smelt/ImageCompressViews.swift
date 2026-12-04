@@ -325,7 +325,9 @@ private struct ImageRow: View {
     /// "−74%" after a successful compression.
     private var result: String? {
         guard case .compressed(let before, let after) = file.outcome, before > 0 else { return nil }
-        return "−\(100 - Int(after * 100 / before))%"
+        // Round the saving down, so a tiny remainder shows as −99% rather than −100%.
+        let kept = Int((Double(after) * 100 / Double(before)).rounded(.up))
+        return "−\(min(99, max(1, 100 - kept)))%"
     }
 }
 
