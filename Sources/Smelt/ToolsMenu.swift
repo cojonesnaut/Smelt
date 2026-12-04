@@ -82,7 +82,8 @@ struct ToolsMenuButton: View {
                 presenter.close()
             } else {
                 // The panel lives in its own window, so it gets plain values rather than environment objects.
-                presenter.present(width: 172) {
+                // Four 72 pt tiles per row, plus the panel's 14 pt padding on each side.
+                presenter.present(width: 316) {
                     ToolsPanel(current: tools.current) { tool in
                         presenter.close()
                         tools.current = tool
@@ -109,7 +110,8 @@ struct ToolsMenuButton: View {
     }
 }
 
-/// The panel opened by the ☰ button: tools grouped by kind. The current tool's tile is outlined.
+/// The panel opened by the ☰ button: tools grouped by kind, each kind in one row of up to four.
+/// The current tool's tile is outlined.
 struct ToolsPanel: View {
     let current: AppTool
     let select: (AppTool) -> Void
@@ -117,34 +119,28 @@ struct ToolsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             section("PDF Tools") {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 0) {
-                        ToolTile(title: "Merge", selected: current == .merge) { select(.merge) } icon: {
-                            MergeToolIcon().scaleEffect(0.92)
-                        }
-                        ToolTile(title: "Compress", selected: current == .compress) { select(.compress) } icon: {
-                            CompressToolIcon().scaleEffect(0.92)
-                        }
+                HStack(alignment: .top, spacing: 0) {
+                    ToolTile(title: "Merge", selected: current == .merge) { select(.merge) } icon: {
+                        MergeToolIcon().scaleEffect(0.92)
                     }
-                    HStack(alignment: .top, spacing: 0) {
-                        ToolTile(title: "Split", selected: current == .splitPDF) { select(.splitPDF) } icon: {
-                            SplitToolIcon().scaleEffect(0.92)
-                        }
-                        ToolTile(title: "To Images", selected: current == .pdfToImages) { select(.pdfToImages) } icon: {
-                            PDFImagesToolIcon().scaleEffect(0.92)
-                        }
+                    ToolTile(title: "Compress", selected: current == .compress) { select(.compress) } icon: {
+                        CompressToolIcon().scaleEffect(0.92)
+                    }
+                    ToolTile(title: "Split", selected: current == .splitPDF) { select(.splitPDF) } icon: {
+                        SplitToolIcon().scaleEffect(0.92)
+                    }
+                    ToolTile(title: "To Images", selected: current == .pdfToImages) { select(.pdfToImages) } icon: {
+                        PDFImagesToolIcon().scaleEffect(0.92)
                     }
                 }
             }
             section("Image Tools") {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 0) {
-                        ToolTile(title: "HEIC to JPG", selected: current == .heicToJPG) { select(.heicToJPG) } icon: {
-                            HEICToolIcon().scaleEffect(0.92)
-                        }
-                        ToolTile(title: "Compress", selected: current == .compressImages) { select(.compressImages) } icon: {
-                            ImageCompressToolIcon().scaleEffect(0.92)
-                        }
+                HStack(alignment: .top, spacing: 0) {
+                    ToolTile(title: "HEIC to JPG", selected: current == .heicToJPG) { select(.heicToJPG) } icon: {
+                        HEICToolIcon().scaleEffect(0.92)
+                    }
+                    ToolTile(title: "Compress", selected: current == .compressImages) { select(.compressImages) } icon: {
+                        ImageCompressToolIcon().scaleEffect(0.92)
                     }
                     ToolTile(title: "Crop", selected: current == .cropImages) { select(.cropImages) } icon: {
                         CropToolIcon().scaleEffect(0.92)
