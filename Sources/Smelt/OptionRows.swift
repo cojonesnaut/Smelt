@@ -52,6 +52,24 @@ struct OptionToggle: View {
     }
 }
 
+/// "Metadata" dropdown shared by the image tools: keep it all, take out the location, or remove it all.
+struct MetadataOption: View {
+    let id: String
+    @Binding var mode: MetadataMode
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            OptionHeading("Metadata").frame(height: 16).padding(.bottom, 16)
+            PopupField(
+                id: id,
+                items: MetadataMode.allCases.map { DropdownItem(id: $0.rawValue, title: $0.title) },
+                selectedID: mode.rawValue
+            ) { mode = MetadataMode(rawValue: $0) ?? .keepAll }
+            OptionCaption(mode.caption)
+        }
+    }
+}
+
 /// "Save To" dropdown shared by the tools that write new files.
 struct SaveToOption: View {
     let id: String

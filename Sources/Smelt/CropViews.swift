@@ -81,7 +81,7 @@ final class CropStore: ObservableObject {
     /// Rotation and flip applied to every image, on top of its own orientation.
     @Published private(set) var transform: ImageTransform = .identity
     @Published var losslessJPEG = true
-    @Published var keepMetadata = true
+    @Published var metadata: MetadataMode = .keepAll
     @Published var location: OutputLocation = .sameFolder
     /// Moves each original to the Trash once its cropped copy has been written.
     @Published var trashOriginals = false
@@ -310,7 +310,7 @@ final class CropStore: ObservableObject {
         let ids = files.map(\.id)
         let suffix = spec != nil ? "cropped" : transform.rotates ? "rotated" : "flipped"
         let job = ImageCropJob(items: ImageCropJob.plan(files.map { ($0.url, $0.outputType) }, into: folder, suffix: suffix),
-                               spec: spec, transform: transform, losslessJPEG: losslessJPEG, keepMetadata: keepMetadata)
+                               spec: spec, transform: transform, losslessJPEG: losslessJPEG, metadata: metadata)
         let reveal = showInFinder, trash = trashOriginals
         isCropping = true
         progress = 0
@@ -612,9 +612,7 @@ struct CropOptionsPanel: View {
                                  on: "JPEGs are cropped, rotated and flipped without re-encoding, so no quality is lost. To allow this, the crop's edges may move by up to 15 pixels.",
                                  off: "JPEGs are cropped exactly and re-encoded at high quality.")
                     OptionDivider()
-                    OptionToggle(title: "Keep Metadata", isOn: $store.keepMetadata,
-                                 on: "Camera details, dates, location and other metadata are kept.",
-                                 off: "Camera details, dates, location and other metadata are removed. The colour profile, orientation and resolution are always kept.")
+                    MetadataOption(id: "cropMetadata", mode: $store.metadata)
                     OptionDivider()
                     SaveToOption(id: "cropSaveTo", location: $store.location,
                                  caption: "Saved as “name (cropped)”, or “(rotated)” or “(flipped)” when there's no crop. Originals are never changed.")

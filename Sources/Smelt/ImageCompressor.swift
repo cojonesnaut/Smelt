@@ -53,7 +53,7 @@ struct ImageCompressionJob: Sendable {
 
     let items: [Item]
     let level: ImageCompressionLevel
-    let keepMetadata: Bool
+    let metadata: MetadataMode
 
     nonisolated static let acceptedTypes: [UTType] = [.jpeg, .png, .heic, .heif, .webP, .bmp, .tiff]
         + [UTType("public.avif")].compactMap { $0 }
@@ -182,22 +182,23 @@ struct ImageCompressionJob: Sendable {
 
     private func markers(from original: [(marker: UInt8, payload: Data)], data: Data,
                          reencoded: Bool) -> [(marker: UInt8, payload: Data)] {
-        Self.keptMarkers(from: original, data: data, reencoded: reencoded, keepMetadata: keepMetadata)
+        Self.keptMarkers(from: original, data: data, reencoded: reencoded, metadata: metadata)
     }
 
     /// Segments to keep. By default only the colour profile and a minimal
     /// EXIF with orientation and resolution (plus JFIF, and Adobe's colour-transform flag when the
-    /// coefficients are kept). With "keep metadata", everything except the multi-picture index, whose
-    /// offsets would point at nothing.
+    /// coefficients are kept). Keeping metadata keeps everything except the multi-picture index, whose
+    /// offsets would point at nothing, with the location taken out when asked.
     static func keptMarkers(from original: [(marker: UInt8, payload: Data)], data: Data,
-                            reencoded: Bool, keepMetadata: Bool) -> [(marker: UInt8, payload: Data)] {
+                            reencoded: Bool, metadata: MetadataMode) -> [(marker: UInt8, payload: Data)] {
         func starts(_ payload: Data, _ prefix: String) -> Bool { payload.starts(with: Data(prefix.utf8)) }
-        if keepMetadata {
-            return original.filter { m in
+        if metadata.keeps {
+            let kept = original.filter { m in
                 if m.marker == 0xE2 && starts(m.payload, "MPF\0") { return false }
                 if reencoded && m.marker == 0xEE && starts(m.payload, "Adobe") { return false }
                 return true
             }
+            return metadata.removesLocation ? LocationStripper.markers(kept) : kept
         }
         var kept: [(marker: UInt8, payload: Data)] = []
         for m in original where m.marker == 0xE0 && starts(m.payload, "JFIF\0") { kept.append(m) }
@@ -255,12 +256,16 @@ struct ImageCompressionJob: Sendable {
             for (type, body) in Self.pngChunks(data) {
                 if ["sRGB", "gAMA", "cHRM", "cICP"].contains(type) || (type == "iCCP" && !sourceIsGray) {
                     colorChunks.append((type, body))
-                } else if type == "pHYs" || (keepMetadata && ["tEXt", "zTXt", "iTXt", "eXIf", "tIME"].contains(type)) {
-                    otherChunks.append((type, body))
+                } else if type == "pHYs" || (metadata.keeps && ["tEXt", "zTXt", "iTXt", "eXIf", "tIME"].contains(type)) {
+                    guard metadata.removesLocation, let stripped = Self.withoutLocation(type, body) else {
+                        otherChunks.append((type, body))
+                        continue
+                    }
+                    if !stripped.isEmpty { otherChunks.append((type, stripped)) }
                 }
             }
             let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-            if !keepMetadata, let orientation = props?[kCGImagePropertyOrientation] as? Int, orientation != 1,
+            if !metadata.keeps, let orientation = props?[kCGImagePropertyOrientation] as? Int, orientation != 1,
                let tiff = Self.minimalEXIF(from: data)?.dropFirst(6) {
                 otherChunks.append(("eXIf", Data(tiff)))
             }
@@ -279,6 +284,26 @@ struct ImageCompressionJob: Sendable {
         }
         return PNGWriter.indexed(width: image.width, height: image.height, palette: result.palette,
                                  indices: result.indices, colorChunks: colorChunks, otherChunks: otherChunks)
+    }
+
+    /// A PNG metadata chunk with the location taken out: the eXIf chunk's GPS block, and location tags
+    /// in an uncompressed XMP iTXt chunk (a compressed one is dropped; empty data means drop the chunk).
+    /// Nil when the chunk can't hold a location.
+    private static func withoutLocation(_ type: String, _ body: Data) -> Data? {
+        if type == "eXIf" { return LocationStripper.tiff(body) }
+        let keyword = Data("XML:com.adobe.xmp\0".utf8)
+        guard type == "iTXt", body.starts(with: keyword) else { return nil }
+        // keyword, compression flag and method, then a language tag and a translated keyword, each null-ended.
+        let b = [UInt8](body)
+        var p = keyword.count
+        guard p + 2 <= b.count, b[p] == 0 else { return Data() }
+        p += 2
+        for _ in 0..<2 {
+            guard let end = b[p...].firstIndex(of: 0) else { return Data() }
+            p = end + 1
+        }
+        guard let xmp = LocationStripper.xmp(Data(b[p...])) else { return Data() }
+        return Data(b[..<p]) + xmp
     }
 
     private static func colorChunks(for space: CGColorSpace) -> [(String, Data)] {

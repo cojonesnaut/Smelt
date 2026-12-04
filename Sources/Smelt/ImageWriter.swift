@@ -91,16 +91,16 @@ enum ImageWriter {
     /// An edited image in `type`: JPEG with jpegli at `quality`, anything else with ImageIO.
     /// `data` and `props` are the source file and its properties, for the metadata.
     static func encode(_ image: CGImage, as type: UTType, data: Data, props: [CFString: Any], sourceIsJPEG: Bool,
-                       keepMetadata: Bool, upright: Bool, quality: Int) -> Data? {
+                       metadata: MetadataMode, upright: Bool, quality: Int) -> Data? {
         type == .jpeg
-            ? encodeJPEG(image, data: data, sourceIsJPEG: sourceIsJPEG, keepMetadata: keepMetadata, upright: upright, quality: quality)
-            : encodeImageIO(image, as: type, props: props, keepMetadata: keepMetadata, upright: upright, quality: quality)
+            ? encodeJPEG(image, data: data, sourceIsJPEG: sourceIsJPEG, metadata: metadata, upright: upright, quality: quality)
+            : encodeImageIO(image, as: type, props: props, metadata: metadata, upright: upright, quality: quality)
     }
 
     /// Encodes an edited image as JPEG with jpegli, carrying over the source's metadata (a JPEG's
     /// own segments; otherwise orientation and resolution) and the colour profile of the pixels.
     /// `upright`: the pixels have been turned to how they're shown, so the EXIF orientation is reset.
-    static func encodeJPEG(_ piece: CGImage, data: Data, sourceIsJPEG: Bool, keepMetadata: Bool, upright: Bool, quality: Int) -> Data? {
+    static func encodeJPEG(_ piece: CGImage, data: Data, sourceIsJPEG: Bool, metadata: MetadataMode, upright: Bool, quality: Int) -> Data? {
         guard let (pixels, space) = ImageCompressionJob.render(piece, alpha: false) else { return nil }
         var encoded = pixels.withUnsafeBufferPointer {
             JpegliEncoder.encode(pixels: $0.baseAddress!, width: piece.width, height: piece.height,
@@ -108,7 +108,7 @@ enum ImageWriter {
         }
         var markers: [(marker: UInt8, payload: Data)]
         if sourceIsJPEG {
-            markers = Self.jpegMarkers(Self.readMarkers(data), data: data, reencoded: true, keepMetadata: keepMetadata,
+            markers = Self.jpegMarkers(Self.readMarkers(data), data: data, reencoded: true, metadata: metadata,
                                        width: piece.width, height: piece.height, upright: upright)
         } else {
             markers = ImageCompressionJob.minimalEXIF(from: data).map {
@@ -124,12 +124,12 @@ enum ImageWriter {
 
     /// Writes an edited image with ImageIO in `type`, with the source's metadata or, by default, only
     /// its orientation and resolution. The colour profile travels with the image.
-    static func encodeImageIO(_ piece: CGImage, as type: UTType, props: [CFString: Any], keepMetadata: Bool, upright: Bool, quality: Int) -> Data? {
+    static func encodeImageIO(_ piece: CGImage, as type: UTType, props: [CFString: Any], metadata: MetadataMode, upright: Bool, quality: Int) -> Data? {
         let out = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil) else { return nil }
         var options: [CFString: Any] = [:]
-        if keepMetadata {
-            options = props
+        if metadata.keeps {
+            options = metadata.removesLocation ? LocationStripper.properties(props) : props
             for key in [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight, kCGImagePropertyDepth,
                         kCGImagePropertyHasAlpha, kCGImagePropertyColorModel, kCGImagePropertyProfileName] {
                 options.removeValue(forKey: key)
@@ -169,8 +169,8 @@ enum ImageWriter {
 
     /// The segments to write, as Compress Images keeps them, with any EXIF made to describe the new image.
     static func jpegMarkers(_ original: [(marker: UInt8, payload: Data)], data: Data, reencoded: Bool,
-                                    keepMetadata: Bool, width: Int, height: Int, upright: Bool) -> [(marker: UInt8, payload: Data)] {
-        ImageCompressionJob.keptMarkers(from: original, data: data, reencoded: reencoded, keepMetadata: keepMetadata)
+                                    metadata: MetadataMode, width: Int, height: Int, upright: Bool) -> [(marker: UInt8, payload: Data)] {
+        ImageCompressionJob.keptMarkers(from: original, data: data, reencoded: reencoded, metadata: metadata)
             .map { m in
                 guard m.marker == 0xE1, m.payload.starts(with: Data("Exif\0\0".utf8)) else { return m }
                 return (m.marker, editedEXIF(m.payload, width: width, height: height, upright: upright))

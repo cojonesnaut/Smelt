@@ -53,7 +53,7 @@ final class ImageCompressStore: ObservableObject {
     @Published var level: Double {
         didSet { UserDefaults.standard.set(level, forKey: Self.levelKey) }
     }
-    @Published var keepMetadata = false
+    @Published var metadata: MetadataMode = .removeAll
     @Published var location: OutputLocation = .sameFolder
     @Published var showInFinder = true
     @Published var isCompressing = false
@@ -136,7 +136,7 @@ final class ImageCompressStore: ObservableObject {
         }
         let ids = files.map(\.id)
         let job = ImageCompressionJob(items: ImageCompressionJob.plan(files.map { ($0.url, $0.format) }, into: folder),
-                                      level: compressionLevel, keepMetadata: keepMetadata)
+                                      level: compressionLevel, metadata: metadata)
         let reveal = showInFinder
         isCompressing = true
         progress = 0
@@ -342,9 +342,7 @@ struct ImageCompressOptionsPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     compression
                     OptionDivider()
-                    OptionToggle(title: "Keep Metadata", isOn: $store.keepMetadata,
-                                 on: "Camera details, dates, location and other metadata are kept.",
-                                 off: "Camera details, dates, location and other metadata are removed. The colour profile, orientation and resolution are always kept.")
+                    MetadataOption(id: "imageCompressMetadata", mode: $store.metadata)
                     OptionDivider()
                     SaveToOption(id: "imageCompressSaveTo", location: $store.location,
                                  caption: "Saved as “name (compressed)”. Originals are never changed, and an image that wouldn't get smaller isn't saved.")

@@ -100,7 +100,7 @@ struct ImageResizeJob: Sendable {
     let spec: ResizeSpec
     /// 1–100, for JPEG and HEIC.
     let quality: Int
-    let keepMetadata: Bool
+    let metadata: MetadataMode
 
     func run(progress: @escaping @Sendable (Double) -> Void) async -> [Outcome] {
         await ImageWriter.runAll(items.count, failed: Outcome.failed, progress: progress) { resize(items[$0]) }
@@ -124,7 +124,7 @@ struct ImageResizeJob: Sendable {
         if target == stored, sourceType?.conforms(to: item.type) == true {
             var output = data
             if sourceIsJPEG, var jpeg = JPEGCoefficientReader.read(data) {
-                jpeg.markers = ImageWriter.jpegMarkers(jpeg.markers, data: data, reencoded: false, keepMetadata: keepMetadata,
+                jpeg.markers = ImageWriter.jpegMarkers(jpeg.markers, data: data, reencoded: false, metadata: metadata,
                                                        width: width, height: height, upright: false)
                 output = ImageWriter.smallerOfBothModes(jpeg)
             }
@@ -136,7 +136,7 @@ struct ImageResizeJob: Sendable {
               let scaled = Self.scaled(image, width: Int(target.width), height: Int(target.height),
                                        deep: !ResizeFormat.isLossy(item.type) && image.bitsPerComponent > 8),
               let output = ImageWriter.encode(scaled, as: item.type, data: data, props: props, sourceIsJPEG: sourceIsJPEG,
-                                              keepMetadata: keepMetadata, upright: false, quality: quality),
+                                              metadata: metadata, upright: false, quality: quality),
               !output.isEmpty, ImageWriter.save(output, to: item.destination) else { return .failed }
         return .resized(size: turned.size(target), bytes: Int64(output.count))
     }

@@ -93,7 +93,7 @@ Compresses images with the app's own Swift ports of proven open-source optimiser
 - **PNG** (pngquant + oxipng): reduced to a palette of up to 256 colours with a port of libimagequant's approach (perceptual colour space, median cut refined by its feedback loop and k-means, and Floyd–Steinberg dithering limited to areas that would otherwise band), then written with oxipng-style optimisation: palette ordering and row filters are tried, and the winner is compressed with the app's own near-optimal deflate.
 - HEIC, HEIF, WebP, AVIF and BMP become JPEG (PNG if they have transparency); TIFF becomes PNG. GIFs and animated PNGs aren't supported.
 - **Compression**: a 5–100 slider (default 30, which means JPEG quality 85 and a 256-colour PNG palette with no quality limit). Higher values lower the JPEG quality and shrink the PNG palette.
-- **Keep Metadata** (off by default): when off, only the colour profile, orientation and resolution are kept. HDR gain maps in JPEGs aren't carried over.
+- **Metadata**: Keep all, Remove location, or Remove all (the default). Remove location takes out the GPS position and the city and country fields, and keeps camera details, dates and the rest. Remove all keeps only the colour profile, orientation and resolution. HDR gain maps in JPEGs aren't carried over.
 - Saves `name (compressed).ext` next to the original or in a folder you choose. Originals are never changed, and an image that wouldn't get smaller isn't saved. Images compress in parallel.
 
 ### Crop Images
@@ -111,7 +111,7 @@ Crops the same area out of every image in the list: screenshots, scans, frames, 
 - **Images of other sizes**: keep the same size in pixels, attached to a corner, an edge or the centre you choose, or cover the same proportion of each image. Badges under the thumbnails show which images the crop will be trimmed to fit, or will miss and skip.
 - **Lossless JPEG** (on by default): JPEGs are cropped, rotated and flipped without re-encoding, by moving their compressed 8×8 blocks as `jpegtran` does, so no quality is lost. To allow this, an edge that ends up on the left or top moves to the block grid, by up to 15 pixels (outwards, or inwards at the image's own edge). Turn it off to crop exactly and re-encode at quality 92.
 - PNG, TIFF and BMP are cropped losslessly too, HEIC is re-encoded at high quality, and WebP becomes JPEG (PNG if transparent). Orientation and the colour profile are kept; HDR gain maps aren't.
-- **Keep Metadata** (on by default): the EXIF size is updated and the embedded thumbnail dropped, so Finder doesn't show the uncropped picture. When off, only orientation, resolution and the colour profile are kept.
+- **Metadata**: Keep all (the default), Remove location, or Remove all, as in Compress Images. Kept EXIF has its size updated and its embedded thumbnail dropped, so Finder doesn't show the uncropped picture.
 - Saves `name (cropped).ext` (or `(rotated)`, `(flipped)` with no crop) next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
 - **Trash Originals** (off by default): moves each original to the Trash once its cropped copy has been written.
 
@@ -126,7 +126,7 @@ Resizes a batch of images to one size.
 - **Enlarge Smaller Images** (off by default): images already smaller keep their own size. One that keeps its size and format isn't re-encoded: a JPEG is rewritten losslessly, anything else copied.
 - Resampled with a Lanczos filter in linear light, so fine detail and thin bright lines keep their brightness rather than turning darker, as they do when resampling gamma-encoded values.
 - **Format**: the original's (WebP and AVIF become JPEG, or PNG if transparent), JPEG, PNG or HEIC. **Quality** (85 by default) sets JPEG and HEIC; JPEG is encoded with the app's own jpegli encoder.
-- **Keep Metadata** (on by default): the EXIF size is updated and the embedded thumbnail dropped. When off, only orientation, resolution and the colour profile are kept. HDR gain maps aren't kept.
+- **Metadata**: Keep all (the default), Remove location, or Remove all, as in Compress Images. Kept EXIF has its size updated and its embedded thumbnail dropped. HDR gain maps aren't kept.
 - Saves `name (resized).ext` next to the original or in a folder you choose; **Trash Originals** and **Show Files in Finder** work as in the other tools. The resize settings are remembered.
 
 ## Build

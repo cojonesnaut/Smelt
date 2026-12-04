@@ -47,7 +47,7 @@ final class ResizeStore: ObservableObject {
     @Published var format: ResizeFormat { didSet { save(format.rawValue, "format"); clearOutcomes() } }
     /// JPEG and HEIC quality, 50–100.
     @Published var quality: Double { didSet { save(quality, "quality") } }
-    @Published var keepMetadata = true
+    @Published var metadata: MetadataMode = .keepAll
     @Published var location: OutputLocation = .sameFolder
     @Published var trashOriginals = false
     @Published var showInFinder = true
@@ -181,7 +181,7 @@ final class ResizeStore: ObservableObject {
         let ready = files.compactMap { file in outputType(file).map { (file.id, file.url, $0) } }
         let ids = ready.map(\.0)
         let job = ImageResizeJob(items: ImageWriter.plan(ready.map { ($0.1, $0.2) }, into: folder, suffix: "resized"),
-                                 spec: spec, quality: Int(quality.rounded()), keepMetadata: keepMetadata)
+                                 spec: spec, quality: Int(quality.rounded()), metadata: metadata)
         let reveal = showInFinder, trash = trashOriginals
         isResizing = true
         progress = 0
@@ -434,9 +434,7 @@ struct ResizeOptionsPanel: View {
                         qualityOption
                     }
                     OptionDivider()
-                    OptionToggle(title: "Keep Metadata", isOn: $store.keepMetadata,
-                                 on: "Camera details, dates, location and other metadata are kept.",
-                                 off: "Camera details, dates, location and other metadata are removed. The colour profile, orientation and resolution are always kept.")
+                    MetadataOption(id: "resizeMetadata", mode: $store.metadata)
                     OptionDivider()
                     SaveToOption(id: "resizeSaveTo", location: $store.location,
                                  caption: "Saved as “name (resized)”. Originals are never changed.")

@@ -209,7 +209,7 @@ struct ImageCropJob: Sendable {
     var transform: ImageTransform = .identity
     /// Crop JPEGs without re-encoding them, moving the crop's edges onto the block grid when needed.
     let losslessJPEG: Bool
-    let keepMetadata: Bool
+    let metadata: MetadataMode
 
     nonisolated static let acceptedTypes = ImageCompressionJob.acceptedTypes
 
@@ -273,7 +273,7 @@ struct ImageCropJob: Sendable {
                let cropped = jpeg.cropped(x: x, y: y, width: right - x, height: bottom - y),
                var result = turn ? cropped.transformed(total) : cropped {
                 area = CGRect(x: x, y: y, width: right - x, height: bottom - y)
-                result.markers = ImageWriter.jpegMarkers(jpeg.markers, data: data, reencoded: false, keepMetadata: keepMetadata,
+                result.markers = ImageWriter.jpegMarkers(jpeg.markers, data: data, reencoded: false, metadata: metadata,
                                                          width: result.width, height: result.height, upright: turn)
                 output = ImageWriter.smallerOfBothModes(result)
                 lossless = true
@@ -285,7 +285,7 @@ struct ImageCropJob: Sendable {
                   let cut = image.cropping(to: area),
                   let piece = turn ? total.apply(to: cut) : cut else { return .failed }
             output = ImageWriter.encode(piece, as: item.type, data: data, props: props, sourceIsJPEG: sourceIsJPEG,
-                                        keepMetadata: keepMetadata, upright: turn, quality: Self.jpegQuality)
+                                        metadata: metadata, upright: turn, quality: Self.jpegQuality)
         }
         guard let output, !output.isEmpty else { return .failed }
 
