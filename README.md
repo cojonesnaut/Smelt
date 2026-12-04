@@ -1,0 +1,76 @@
+<p align="center"><img src="Resources/AppIcon-preview.png" width="128" alt="Smelt icon"></p>
+
+# Smelt
+
+A small native macOS app that melts files down: it merges and compresses PDFs, compresses images, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
+
+## Install
+
+Download the DMG from [Releases](../../releases), open it, and drag **Smelt** to **Applications**.
+
+The app isn't signed with an Apple Developer ID or notarized, so macOS blocks the first launch. To allow it, remove the quarantine flag macOS puts on downloaded apps by running this in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Smelt.app"
+```
+
+Or open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. After that it opens normally.
+
+## Features
+
+Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress** and **Image Tools → HEIC to JPG, Compress**.
+
+- A light/dark switcher in the window; the app follows the system until you choose.
+- A Liquid Glass app icon that adapts to the Default, Dark, Clear and Tinted icon styles.
+- Shortcuts: ⌘O add files, ⇧⌘O add folder, ⌘↩ runs the current tool.
+
+### Merge
+
+- Add PDFs and images (PNG, JPEG, HEIC, TIFF, GIF, BMP, WebP) by drag and drop, with the Add Files button, or as a whole folder.
+- Drag rows to reorder. Sort by name or reverse the order from the List menu.
+- Set a page range for each file, e.g. `1-3, 5, 8-`, or `5-1` for reverse order.
+- Asks for the password when a PDF is encrypted.
+- **Keep original size**: copies pages as they are, so links and annotations survive.
+- **Standardize page size**: scales each page to fit Letter, Legal, Tabloid, A3, A4, A5, B5 or a custom size, centered, in portrait or landscape. Content stays vector and the text stays selectable. In dark mode the bars around fitted pages are black.
+- The gear icon switches units: in, mm, cm or pt.
+
+### Compress
+
+- **Compression**: a DPI slider (72–300). The PDF is rewritten object by object: images shown above the chosen DPI are downscaled, but only when that makes them clearly smaller; every other image keeps its original bytes, and text, fonts, links, bookmarks and forms are carried over losslessly. Small objects are packed into compressed object streams, which alone often saves 40% on text-heavy PDFs. Images are re-encoded with the app's own JPEG encoder (4:2:0, per-image optimised Huffman tables, no restart markers), which makes noticeably smaller files than macOS's built-in encoder at the same quality; JPEGs stored at a needlessly high quality are re-encoded even when they don't need downscaling, if that saves at least 10%.
+- **Adaptive** (on by default): picks a DPI for each PDF from its own image density, about half of it, between 120 and 200 DPI.
+- **Mixed Raster Content (MRC)**: scanned text pages are rebuilt as a sharp 1-bit text layer over a low-resolution background, which can save a lot more on scans. Screenshots, charts and photos are detected and left to normal compression. Rebuilt pages lose any searchable text.
+- Saves `name (compressed).pdf` next to the original or in a folder you choose. Originals are never changed, and a PDF that wouldn't get smaller isn't saved. Each file shows its saving in the list.
+
+### HEIC to JPG
+
+- Add HEIC/HEIF photos or folders by drag and drop or with Add Files.
+- Set the JPG quality (50–100%) and choose whether to keep the photo's metadata (date, location, camera).
+- **Keep HDR**: HDR photos keep their gain map, so highlights stay bright on HDR displays. Turn it off for standard (SDR) JPGs.
+- **Preserve Modification Date**: each JPG gets its original's modification and creation dates.
+- **Trash Originals** (off by default): moves each HEIC to the Trash once its JPG has been written.
+- **Show Photos in Finder**: selects the new JPGs in Finder when converting finishes.
+- Save next to the originals or into a folder you choose. Existing files are never overwritten; a number is added instead (`IMG_0001 2.jpg`).
+- Orientation and colour profile are preserved. Photos convert in parallel.
+
+### Compress Images
+
+Compresses images with the app's own Swift ports of proven open-source optimisers, instead of bundled binaries:
+
+- **JPEG** (jpegoptim + jpegli): re-encoded with a port of Google's jpegli encoder (its quantisation tables, adaptive quantisation and zero-biased rounding), decoded with jpegli-style dequantisation, and written progressive or baseline, whichever is smaller. If that isn't smaller than the original, the JPEG is optimised losslessly instead (new Huffman tables, progressive scans, same pixels).
+- **PNG** (pngquant + oxipng): reduced to a palette of up to 256 colours with a port of libimagequant's approach (perceptual colour space, median cut refined by its feedback loop and k-means, and Floyd–Steinberg dithering limited to areas that would otherwise band), then written with oxipng-style optimisation: palette ordering and row filters are tried, and the winner is compressed with the app's own near-optimal deflate.
+- HEIC, HEIF, WebP, AVIF and BMP become JPEG (PNG if they have transparency); TIFF becomes PNG. GIFs and animated PNGs aren't supported.
+- **Compression**: a 5–100 slider (default 30, which means JPEG quality 85 and a 256-colour PNG palette with no quality limit). Higher values lower the JPEG quality and shrink the PNG palette.
+- **Keep Metadata** (off by default): when off, only the colour profile, orientation and resolution are kept. HDR gain maps in JPEGs aren't carried over.
+- Saves `name (compressed).ext` next to the original or in a folder you choose. Originals are never changed, and an image that wouldn't get smaller isn't saved. Images compress in parallel.
+
+## Build
+
+```bash
+./scripts/build.sh            # builds dist/Smelt.app
+./scripts/build.sh --install  # builds and moves it into /Applications
+./scripts/make_dmg.sh         # builds dist/Smelt <version>.dmg
+```
+
+Xcode builds against the latest SDK and compiles the layered Liquid Glass icon from `Resources/AppIcon.icon`. The Command Line Tools alone are enough too. In that case the script builds against the macOS 26.x SDK and the app falls back to the flat `AppIcon.icns`.
+
+The icon artwork is generated by `scripts/make_icon.swift`.
