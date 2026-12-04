@@ -79,6 +79,8 @@ final class CropStore: ObservableObject {
     @Published var losslessJPEG = true
     @Published var keepMetadata = true
     @Published var location: OutputLocation = .sameFolder
+    /// Moves each original to the Trash once its cropped copy has been written.
+    @Published var trashOriginals = false
     @Published var showInFinder = true
     @Published var isCropping = false
     @Published var progress: Double = 0
@@ -276,7 +278,7 @@ final class CropStore: ObservableObject {
         let ids = files.map(\.id)
         let job = ImageCropJob(items: ImageCropJob.plan(files.map { ($0.url, $0.outputType) }, into: folder),
                                spec: spec, losslessJPEG: losslessJPEG, keepMetadata: keepMetadata)
-        let reveal = showInFinder
+        let reveal = showInFinder, trash = trashOriginals
         isCropping = true
         progress = 0
         for i in files.indices { files[i].outcome = nil }
@@ -285,17 +287,35 @@ final class CropStore: ObservableObject {
                 Task { @MainActor in self.progress = value }
             }
             isCropping = false
-            var written: [URL] = [], failed: [String] = []
+            var written: [URL] = [], failed: [String] = [], croppedIDs: [CropFile.ID] = []
             for (i, outcome) in outcomes.enumerated() {
                 if let index = files.firstIndex(where: { $0.id == ids[i] }) { files[index].outcome = outcome }
                 switch outcome {
-                case .cropped: written.append(job.items[i].destination)
+                case .cropped:
+                    written.append(job.items[i].destination)
+                    croppedIDs.append(ids[i])
                 case .failed: failed.append(job.items[i].source.lastPathComponent)
                 case .outside: break
                 }
             }
+            var problems: [String] = []
+            if !failed.isEmpty { problems.append("Couldn't crop: " + failed.joined(separator: ", ")) }
+            if trash {
+                // Only originals whose cropped copy was written go to the Trash; they leave the list too.
+                var kept: [String] = []
+                for id in croppedIDs {
+                    guard let file = files.first(where: { $0.id == id }) else { continue }
+                    do {
+                        try FileManager.default.trashItem(at: file.url, resultingItemURL: nil)
+                        remove(file)
+                    } catch {
+                        kept.append(file.name)
+                    }
+                }
+                if !kept.isEmpty { problems.append("Couldn't move to the Trash: " + kept.joined(separator: ", ")) }
+            }
             if reveal, !written.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(written) }
-            if !failed.isEmpty { errorMessage = "Couldn't crop: " + failed.joined(separator: ", ") }
+            if !problems.isEmpty { errorMessage = problems.joined(separator: "\n") }
         }
     }
 }
@@ -306,6 +326,7 @@ struct CropPanel: View {
     @EnvironmentObject private var store: CropStore
     @State private var dropTargeted = false
     @FocusState private var focused: Bool
+    @StateObject private var viewport = CropViewport()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -367,8 +388,14 @@ struct CropPanel: View {
     private var editor: some View {
         VStack(spacing: 0) {
             if let file = store.selectedFile {
-                CropCanvas(file: file)
+                CropCanvas(viewport: viewport, file: file)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack {
+                    ZoomBar(viewport: viewport)
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
                 CropInfo(file: file)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
@@ -380,6 +407,14 @@ struct CropPanel: View {
         .focused($focused)
         .onKeyPress(.leftArrow) { store.selectAdjacent(-1); return .handled }
         .onKeyPress(.rightArrow) { store.selectAdjacent(1); return .handled }
+        .onKeyPress(characters: CharacterSet(charactersIn: "+=-0")) { press in
+            switch press.characters {
+            case "+", "=": viewport.step(1)
+            case "-": viewport.step(-1)
+            default: withAnimation(.easeOut(duration: 0.2)) { viewport.fit() }
+            }
+            return .handled
+        }
         .onKeyPress(.delete) {
             withAnimation(.easeOut(duration: 0.15)) { store.removeSelected() }
             return .handled
@@ -491,6 +526,10 @@ struct CropOptionsPanel: View {
                     OptionDivider()
                     SaveToOption(id: "cropSaveTo", location: $store.location,
                                  caption: "Saved as “name (cropped)”. Originals are never changed.")
+                    OptionDivider()
+                    OptionToggle(title: "Trash Originals", isOn: $store.trashOriginals,
+                                 on: "After an image is cropped successfully, the original is moved to the Trash.",
+                                 off: "Originals are left where they are.")
                     OptionDivider()
                     OptionToggle(title: "Show Files in Finder", isOn: $store.showInFinder,
                                  on: "The cropped images are selected in Finder when cropping finishes.",

@@ -107,20 +107,215 @@ enum CropPreview {
         return cache
     }()
 
-    static func cached(_ url: URL) -> CGImage? { cache.object(forKey: url as NSURL) }
+    /// Full-resolution images, for zooming in; large, so only the last couple are kept.
+    private static let fullCache: NSCache<NSURL, CGImage> = {
+        let cache = NSCache<NSURL, CGImage>()
+        cache.countLimit = 2
+        return cache
+    }()
 
-    static func load(_ url: URL) async -> CGImage? {
-        if let hit = cached(url) { return hit }
+    /// Longest side of the screen-sized preview.
+    static let previewSize = 2048
+
+    static func cached(_ url: URL, full: Bool = false) -> CGImage? {
+        (full ? fullCache : cache).object(forKey: url as NSURL)
+    }
+
+    /// The screen-sized preview, or with `full` the image at its own size.
+    static func load(_ url: URL, full: Bool = false) async -> CGImage? {
+        if let hit = cached(url, full: full) { return hit }
         let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                           kCGImageSourceCreateThumbnailWithTransform: true,
-                           kCGImageSourceShouldCacheImmediately: true,
-                           kCGImageSourceThumbnailMaxPixelSize: 2048] as CFDictionary
-            return CGImageSourceCreateThumbnailAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), options)
+            var options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceShouldCacheImmediately: true]
+            if full {
+                let props = CGImageSourceCopyPropertiesAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil) as? [CFString: Any]
+                let w = props?[kCGImagePropertyPixelWidth] as? Int ?? previewSize
+                let h = props?[kCGImagePropertyPixelHeight] as? Int ?? previewSize
+                options[kCGImageSourceThumbnailMaxPixelSize] = max(w, h)
+            } else {
+                options[kCGImageSourceThumbnailMaxPixelSize] = previewSize
+            }
+            return CGImageSourceCreateThumbnailAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), options as CFDictionary)
         }.value
-        if let image { cache.setObject(image, forKey: url as NSURL) }
+        if let image { (full ? fullCache : cache).setObject(image, forKey: url as NSURL) }
         return image
+    }
+}
+
+// MARK: - Zoom
+
+/// How far the canvas is zoomed in and which part of the image is in view. Kept as a fraction of the
+/// image, so stepping to another image shows the same part of it.
+@MainActor
+final class CropViewport: ObservableObject {
+    /// 1 fits the whole image; larger zooms in.
+    @Published private(set) var zoom: CGFloat = 1
+    /// The point of the image (0…1 across and down) at the middle of the view.
+    @Published private(set) var center = CGPoint(x: 0.5, y: 0.5)
+    /// Set by the canvas as it lays out.
+    var viewSize: CGSize = .zero
+    var imageSize: CGSize = .zero
+    /// Where the pointer is over the canvas, nil when it's elsewhere: scrolling only pans and zooms then.
+    var pointer: CGPoint?
+
+    private var monitor: Any?
+
+    /// View points per image pixel when the image just fits.
+    var fitScale: CGFloat { CropCanvas.fitted(imageSize, in: viewSize).width / max(imageSize.width, 1) }
+
+    /// Up to 800% (8 points per image pixel), and at least 4× the fitted size.
+    var maxZoom: CGFloat { max(4, 8 / max(fitScale, 0.0001)) }
+
+    /// The zoom as a percentage of the image's own size: 100% shows one image pixel per point.
+    var percent: Int { Int((fitScale * zoom * 100).rounded()) }
+
+    /// The image's frame in the view, in points.
+    func frame(in size: CGSize) -> CGRect {
+        let base = CropCanvas.fitted(imageSize, in: size)
+        let w = base.width * zoom, h = base.height * zoom
+        return CGRect(x: Self.origin(size.width / 2 - center.x * w, length: w, view: size.width),
+                      y: Self.origin(size.height / 2 - center.y * h, length: h, view: size.height),
+                      width: w, height: h)
+    }
+
+    /// Zooms to `zoom`, keeping the image point under `anchor` (the view's middle by default) where it is.
+    func setZoom(_ zoom: CGFloat, around anchor: CGPoint? = nil) {
+        let z = min(max(1, zoom), maxZoom)
+        guard viewSize.width > 0, imageSize.width > 0 else { self.zoom = z; return }
+        let old = frame(in: viewSize)
+        let p = anchor ?? CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+        let u = CGPoint(x: (p.x - old.minX) / old.width, y: (p.y - old.minY) / old.height)
+        let base = CropCanvas.fitted(imageSize, in: viewSize)
+        let w = base.width * z, h = base.height * z
+        self.zoom = z
+        place(x: p.x - u.x * w, y: p.y - u.y * h, width: w, height: h)
+    }
+
+    /// Steps in (+1) or out (-1) by half again, about the view's middle.
+    func step(_ direction: Int) { setZoom(zoom * (direction > 0 ? 1.5 : 1 / 1.5)) }
+
+    func fit() {
+        zoom = 1
+        center = CGPoint(x: 0.5, y: 0.5)
+    }
+
+    /// Moves the image by `delta` points, as far as its edges allow.
+    func pan(by delta: CGSize) {
+        guard zoom > 1, viewSize.width > 0 else { return }
+        let f = frame(in: viewSize)
+        place(x: f.minX + delta.width, y: f.minY + delta.height, width: f.width, height: f.height)
+    }
+
+    /// Scrolling over the canvas pans when zoomed in; with ⌘ or ⌥ held it zooms about the pointer, and
+    /// so does pinching on a trackpad.
+    func startMonitoring() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+            guard let self, let pointer = self.pointer else { return event }
+            if event.type == .magnify {
+                self.setZoom(self.zoom * (1 + event.magnification), around: pointer)
+                return nil
+            }
+            let lines: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+            // The event's own flags, or the keyboard's: some input sources leave them off scroll events.
+            let held = event.modifierFlags.union(NSEvent.modifierFlags)
+            if !held.intersection([.command, .option]).isEmpty {
+                self.setZoom(self.zoom * pow(1.01, event.scrollingDeltaY * lines), around: pointer)
+                return nil
+            }
+            guard self.zoom > 1 else { return event }
+            self.pan(by: CGSize(width: event.scrollingDeltaX * lines, height: event.scrollingDeltaY * lines))
+            return nil
+        }
+    }
+
+    func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func place(x: CGFloat, y: CGFloat, width w: CGFloat, height h: CGFloat) {
+        let ox = Self.origin(x, length: w, view: viewSize.width)
+        let oy = Self.origin(y, length: h, view: viewSize.height)
+        center = CGPoint(x: (viewSize.width / 2 - ox) / w, y: (viewSize.height / 2 - oy) / h)
+    }
+
+    /// Where an image side `length` long starts: centred when it fits in the view, otherwise as asked
+    /// but never pulled in further than the margin from either edge.
+    private static func origin(_ wanted: CGFloat, length: CGFloat, view: CGFloat) -> CGFloat {
+        let inset: CGFloat = 14
+        if length <= view - 2 * inset { return (view - length) / 2 }
+        return min(inset, max(view - inset - length, wanted))
+    }
+}
+
+/// The zoom control below the canvas: zoom out, a slider (fit at the left, 800% at the right), zoom in,
+/// the zoom as a percentage, and back to fit.
+struct ZoomBar: View {
+    @ObservedObject var viewport: CropViewport
+
+    var body: some View {
+        HStack(spacing: 6) {
+            button("minus.magnifyingglass", help: "Zoom Out (−)", enabled: viewport.zoom > 1) { viewport.step(-1) }
+            slider
+            button("plus.magnifyingglass", help: "Zoom In (+)", enabled: viewport.zoom < viewport.maxZoom - 0.001) {
+                viewport.step(1)
+            }
+            Text(viewport.zoom <= 1.001 ? "Fit" : "\(viewport.percent)%")
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+                .frame(width: 42, alignment: .leading)
+            button("arrow.down.right.and.arrow.up.left", help: "Zoom to Fit (0)", enabled: viewport.zoom > 1) {
+                withAnimation(.easeOut(duration: 0.2)) { viewport.fit() }
+            }
+        }
+        .frame(height: 26)
+    }
+
+    /// Log scale, so each step of the knob zooms by the same factor.
+    private var slider: some View {
+        GeometryReader { geo in
+            let knob: CGFloat = 14
+            let travel = max(1, geo.size.width - knob)
+            let top = log(max(viewport.maxZoom, 1.0001))
+            let t = min(1, max(0, log(viewport.zoom) / top))
+            let x = t * travel
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.field)
+                    .overlay(Capsule().strokeBorder(Theme.fieldBorder, lineWidth: 0.5))
+                    .frame(height: 4)
+                Capsule().fill(Theme.outline)
+                    .frame(width: x + knob / 2, height: 4)
+                Circle()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                    .frame(width: knob, height: knob)
+                    .offset(x: x)
+            }
+            .frame(height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                let t = min(1, max(0, (value.location.x - knob / 2) / travel))
+                viewport.setZoom(exp(t * top))
+            })
+        }
+        .frame(width: 140)
+        .help("Zoom")
+    }
+
+    private func button(_ symbol: String, help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .regular))
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(IconButtonStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .help(help)
     }
 }
 
@@ -131,8 +326,11 @@ enum CropPreview {
 /// image makes it the one the crop is measured on.
 struct CropCanvas: View {
     @EnvironmentObject private var store: CropStore
+    @ObservedObject var viewport: CropViewport
     let file: CropFile
     @State private var preview: CGImage?
+    /// The image at its own size, loaded once zooming in shows more pixels than the preview has.
+    @State private var full: CGImage?
     @State private var drag: DragState?
 
     private enum DragState {
@@ -145,8 +343,15 @@ struct CropCanvas: View {
     private static let grab: CGFloat = 9
 
     var body: some View {
+        canvas
+            .onAppear { viewport.startMonitoring() }
+            .onDisappear { viewport.stopMonitoring() }
+    }
+
+    private var canvas: some View {
         GeometryReader { geo in
-            let frame = Self.fitted(file.pixelSize, in: geo.size)
+            let _ = sync(size: geo.size)
+            let frame = viewport.frame(in: geo.size)
             let scale = frame.width / file.pixelSize.width
             let shown = store.spec?.rect(for: file.pixelSize)?.rect
             let viewRect = shown.map { Self.toView($0, frame: frame, scale: scale) }
@@ -160,6 +365,7 @@ struct CropCanvas: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2)
@@ -168,12 +374,21 @@ struct CropCanvas: View {
             )
             .onContinuousHover { phase in
                 switch phase {
-                case .active(let location): cursor(at: location, viewRect: viewRect).set()
-                case .ended: NSCursor.arrow.set()
+                case .active(let location):
+                    viewport.pointer = location
+                    cursor(at: location, viewRect: viewRect).set()
+                case .ended:
+                    viewport.pointer = nil
+                    NSCursor.arrow.set()
                 }
+            }
+            .task(id: FullResolutionRequest(url: file.url, needed: needsFullResolution(frame))) {
+                guard needsFullResolution(frame), full == nil else { return }
+                full = await CropPreview.load(file.url, full: true)
             }
         }
         .task(id: file.url) {
+            full = CropPreview.cached(file.url, full: true)
             preview = CropPreview.cached(file.url)
             if preview == nil { preview = await CropPreview.load(file.url) }
             // Have the next image ready for → .
@@ -183,9 +398,27 @@ struct CropCanvas: View {
         }
     }
 
+    private struct FullResolutionRequest: Equatable {
+        let url: URL
+        let needed: Bool
+    }
+
+    /// Whether the image is drawn larger on screen (at 2× for Retina) than the preview has pixels.
+    private func needsFullResolution(_ frame: CGRect) -> Bool {
+        let previewPixels = CGFloat(min(CropPreview.previewSize, Int(max(file.pixelSize.width, file.pixelSize.height))))
+        return max(frame.width, frame.height) * 2 > previewPixels * 1.05
+    }
+
+    /// Tells the viewport the sizes it lays out with. Called during layout, so it only writes plain
+    /// properties, never published ones.
+    private func sync(size: CGSize) {
+        viewport.viewSize = size
+        viewport.imageSize = file.pixelSize
+    }
+
     @ViewBuilder private var image: some View {
-        if let preview {
-            Image(decorative: preview, scale: 1, orientation: .up)
+        if let picture = full ?? preview {
+            Image(decorative: picture, scale: 1, orientation: .up)
                 .resizable()
                 .interpolation(.high)
                 .shadow(color: .black.opacity(0.18), radius: 3, y: 1)

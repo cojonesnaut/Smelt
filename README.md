@@ -104,6 +104,7 @@ Crops the same area out of every image in the list: screenshots, scans, frames, 
 
 - Add JPEG, PNG, HEIC, WebP, AVIF, BMP or TIFF images by drag and drop, with Add Files, or as a whole folder.
 - Draw the area on any image: drag to draw it, drag inside to move it, drag a handle or edge to resize it. ← and → step through the images with the crop in place, and Delete removes one from the list.
+- **Zoom** with the bar below the image (fit up to 800%), with + and −, or by pinching or ⌘-scrolling over the image; 0 fits it again. Scroll to move around a zoomed image, which shows at full resolution for pixel-exact edges.
 - **Aspect ratio**: Free, Original, 1:1, 4:3, 3:2 or 16:9, turned portrait with the button beside them. Picking a ratio with no crop drawn selects the largest area of that shape.
 - **X, Y, W, H** fields in pixels for exact values.
 - **Images of other sizes**: keep the same size in pixels, attached to a corner, an edge or the centre you choose, or cover the same proportion of each image. Badges under the thumbnails show which images the crop will be trimmed to fit, or will miss and skip.
@@ -111,6 +112,7 @@ Crops the same area out of every image in the list: screenshots, scans, frames, 
 - PNG, TIFF and BMP are cropped losslessly too, HEIC is re-encoded at high quality, and WebP becomes JPEG (PNG if transparent). Orientation and the colour profile are kept; HDR gain maps aren't.
 - **Keep Metadata** (on by default): the EXIF size is updated and the embedded thumbnail dropped, so Finder doesn't show the uncropped picture. When off, only orientation, resolution and the colour profile are kept.
 - Saves `name (cropped).ext` next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
+- **Trash Originals** (off by default): moves each original to the Trash once its cropped copy has been written.
 
 ## Build
 
