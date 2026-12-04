@@ -122,6 +122,28 @@ enum PageRangeParser {
     }
 }
 
+// MARK: - Passwords
+
+/// Asks for the password of a locked PDF until it's right or the user skips the file.
+/// Returns the password that unlocked it, or nil when skipped. `purpose` ends "Enter the password to …".
+@MainActor
+func unlockPDF(_ doc: PDFDocument, name: String, purpose: String) -> String? {
+    let alert = NSAlert()
+    alert.messageText = "“\(name)” is password protected"
+    alert.informativeText = "Enter the password to \(purpose)."
+    alert.addButton(withTitle: "Unlock")
+    alert.addButton(withTitle: "Skip")
+    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+    alert.accessoryView = field
+    alert.window.initialFirstResponder = field
+    while alert.runModal() == .alertFirstButtonReturn {
+        if doc.unlock(withPassword: field.stringValue) { return field.stringValue }
+        alert.informativeText = "Incorrect password. Try again."
+        field.stringValue = ""
+    }
+    return nil
+}
+
 // MARK: - Store
 
 @MainActor
@@ -210,7 +232,9 @@ final class MergeStore: ObservableObject {
         let type = UTType(filenameExtension: url.pathExtension)
         if type?.conforms(to: .pdf) == true {
             guard let doc = PDFDocument(url: url) else { return nil }
-            if doc.isLocked, !unlock(doc, name: url.lastPathComponent) { return nil }
+            if doc.isLocked, unlockPDF(doc, name: url.lastPathComponent, purpose: "add this file to the merge list") == nil {
+                return nil
+            }
             guard doc.pageCount > 0 else { return nil }
             return MergeFile(url: url, document: doc, isImage: false)
         }
@@ -218,23 +242,6 @@ final class MergeStore: ObservableObject {
         let doc = PDFDocument()
         doc.insert(page, at: 0)
         return MergeFile(url: url, document: doc, isImage: true)
-    }
-
-    private func unlock(_ doc: PDFDocument, name: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "“\(name)” is password protected"
-        alert.informativeText = "Enter the password to add this file to the merge list."
-        alert.addButton(withTitle: "Unlock")
-        alert.addButton(withTitle: "Skip")
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        while alert.runModal() == .alertFirstButtonReturn {
-            if doc.unlock(withPassword: field.stringValue) { return true }
-            alert.informativeText = "Incorrect password. Try again."
-            field.stringValue = ""
-        }
-        return false
     }
 
     // MARK: Editing

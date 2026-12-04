@@ -7,6 +7,7 @@ struct SmeltApp: App {
     @StateObject private var store = MergeStore()
     @StateObject private var heic = HEICStore()
     @StateObject private var compress = CompressStore()
+    @StateObject private var split = SplitStore()
     @StateObject private var images = ImageCompressStore()
     @StateObject private var crop = CropStore()
     @StateObject private var tools = ToolState()
@@ -16,6 +17,7 @@ struct SmeltApp: App {
         switch tools.current {
         case .merge: store
         case .compress: compress
+        case .splitPDF: split
         case .heicToJPG: heic
         case .compressImages: images
         case .cropImages: crop
@@ -28,6 +30,7 @@ struct SmeltApp: App {
                 .environmentObject(store)
                 .environmentObject(heic)
                 .environmentObject(compress)
+                .environmentObject(split)
                 .environmentObject(images)
                 .environmentObject(crop)
                 .environmentObject(tools)
@@ -76,6 +79,7 @@ extension MergeStore: FileListTool {
 }
 extension HEICStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 extension CompressStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
+extension SplitStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 extension ImageCompressStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 extension CropStore: FileListTool { var isEmpty: Bool { files.isEmpty } }
 
@@ -105,6 +109,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: MergeStore
     @EnvironmentObject private var heic: HEICStore
     @EnvironmentObject private var compress: CompressStore
+    @EnvironmentObject private var split: SplitStore
     @EnvironmentObject private var images: ImageCompressStore
     @EnvironmentObject private var crop: CropStore
     @EnvironmentObject private var tools: ToolState
@@ -117,6 +122,7 @@ struct ContentView: View {
                     switch tools.current {
                     case .merge: MergePanel()
                     case .compress: CompressPanel()
+                    case .splitPDF: SplitPanel()
                     case .heicToJPG: HEICPanel()
                     case .compressImages: ImageCompressPanel()
                     case .cropImages: CropPanel()
@@ -127,6 +133,7 @@ struct ContentView: View {
                     switch tools.current {
                     case .merge: OptionsPanel()
                     case .compress: CompressOptionsPanel()
+                    case .splitPDF: SplitOptionsPanel()
                     case .heicToJPG: HEICOptionsPanel()
                     case .compressImages: ImageCompressOptionsPanel()
                     case .cropImages: CropOptionsPanel()
@@ -158,6 +165,14 @@ struct ContentView: View {
             Button("OK") { compress.errorMessage = nil }
         } message: {
             Text(compress.errorMessage ?? "")
+        }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { split.errorMessage != nil },
+            set: { if !$0 { split.errorMessage = nil } }
+        )) {
+            Button("OK") { split.errorMessage = nil }
+        } message: {
+            Text(split.errorMessage ?? "")
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { images.errorMessage != nil },

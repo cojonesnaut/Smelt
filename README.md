@@ -2,7 +2,7 @@
 
 # Smelt
 
-A small native macOS app that melts files down: it merges and compresses PDFs, compresses images, crops batches of images to the same area, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
+A small native macOS app that melts files down: it merges, compresses and splits PDFs, compresses images, crops batches of images to the same area, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
 
 <p align="center"><img src="docs/screenshots/compress-images.png" width="860" alt="Smelt compressing a batch of JPEG, PNG and HEIC images in dark mode"></p>
 
@@ -20,7 +20,7 @@ Or open it once, then go to **System Settings → Privacy & Security** and click
 
 ## Features
 
-Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress** and **Image Tools → HEIC to JPG, Compress, Crop**.
+Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress, Split** and **Image Tools → HEIC to JPG, Compress, Crop**.
 
 - A light/dark switcher in the window; the app follows the system until you choose.
 - A Liquid Glass app icon that adapts to the Default, Dark, Clear and Tinted icon styles.
@@ -46,6 +46,18 @@ Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compres
 - **Adaptive** (on by default): picks a DPI for each PDF from its own image density, about half of it, between 120 and 200 DPI.
 - **Mixed Raster Content (MRC)**: scanned text pages are rebuilt as a sharp 1-bit text layer over a low-resolution background, which can save a lot more on scans. Screenshots, charts and photos are detected and left to normal compression. Rebuilt pages lose any searchable text.
 - Saves `name (compressed).pdf` next to the original or in a folder you choose. Originals are never changed, and a PDF that wouldn't get smaller isn't saved. Each file shows its saving in the list.
+
+### Split PDF
+
+<img src="docs/screenshots/split-pdf.png" width="720" alt="Split PDF with five PDFs split into page ranges">
+
+- Add PDFs by drag and drop, with Add Files, or as a whole folder. Asks for the password when a PDF is encrypted.
+- **Extract pages**: the pages you list, e.g. `1-3, 5, 8-`, are copied in that order into one new PDF.
+- **Split into ranges**: each comma-separated range becomes its own PDF, so `1-4, 5-12, 13-` makes three.
+- **Split every N pages** or **One PDF per page**.
+- Type a range once in the options for every PDF, or give a PDF its own in its row. Each row shows how many files it will write.
+- Pages are copied as they are, never re-rendered, so text, links, annotations and page sizes are kept. The new PDFs aren't password protected.
+- Saves `name (pages 1-3).pdf`, `name (part 1).pdf` or `name (page 1).pdf` next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
 
 ### HEIC to JPG
 
