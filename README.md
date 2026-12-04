@@ -70,7 +70,7 @@ Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compres
 - Pages are rendered as a PDF viewer shows them: crop box, page rotation and annotations applied, with antialiased text. Images are sRGB with the profile embedded and record their DPI.
 - **Transparent Background** (PNG, off by default): leaves what the PDF doesn't paint transparent instead of white.
 - Images are named `name p01.png`, `name p02.png`…, numbered with as many digits as the page count needs, and saved next to the original or in a folder you choose. Existing files are never overwritten. Pages render in parallel, a few at a time so memory stays bounded.
-- **Folder for Each PDF** (on by default): each PDF's images go into a new folder named after it, `name (images)`, so they don't mix with other files. Turn it off to save the images straight next to the PDF.
+- **In a folder for each PDF** (under Save To, on by default): each PDF's images go into a new folder named after it, `name (images)`, next to the PDF or inside the folder you choose, so they don't mix with other files. Turn it off to save the images straight there.
 
 ### HEIC to JPG
 

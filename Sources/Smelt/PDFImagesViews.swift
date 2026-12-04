@@ -206,14 +206,7 @@ struct PDFImagesOptionsPanel: View {
                                      off: "Pages are rendered on white, as a PDF viewer shows them.")
                     }
                     OptionDivider()
-                    SaveToOption(id: "pdfImagesSaveTo", location: $store.location,
-                                 caption: "Images are named “name p1.\(store.format.fileExtension)”, “name p2.\(store.format.fileExtension)”… (zero-padded, so they sort in order). Originals are never changed, and existing files are never overwritten.")
-                    OptionDivider()
-                    OptionToggle(title: "Folder for Each PDF", isOn: $store.folderPerPDF,
-                                 on: "Each PDF's images go into a new folder named after it, “name (images)”, so they don't mix with other files.",
-                                 off: store.location == .sameFolder
-                                     ? "Images are saved next to each PDF, without a folder of their own."
-                                     : "Images are saved straight into the chosen folder, without a folder for each PDF.")
+                    saveTo
                     OptionDivider()
                     OptionToggle(title: "Show Files in Finder", isOn: $store.showInFinder,
                                  on: store.folderPerPDF
@@ -229,6 +222,46 @@ struct PDFImagesOptionsPanel: View {
             OptionsActionButton(title: "Convert", busyTitle: "Converting…", busy: store.isConverting,
                                 progress: store.progress, enabled: store.canConvert) { store.convert() }
         }
+    }
+
+    /// Where the images go: the location, and whether each PDF gets a folder of its own there. One caption
+    /// describes both together, so they read as one choice.
+    private var saveTo: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            OptionHeading("Save To").frame(height: 16).padding(.bottom, 16)
+            PopupField(
+                id: "pdfImagesSaveTo",
+                items: OutputLocation.allCases.map { DropdownItem(id: $0.rawValue, title: $0.title) },
+                selectedID: store.location.rawValue
+            ) { store.location = OutputLocation(rawValue: $0) ?? .sameFolder }
+            HStack {
+                Text("In a folder for each PDF")
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Toggle("In a folder for each PDF", isOn: $store.folderPerPDF)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(Theme.outline)
+                    .labelsHidden()
+            }
+            .frame(height: 16)
+            .padding(.top, 14)
+            OptionCaption(saveToCaption)
+        }
+    }
+
+    private var saveToCaption: String {
+        let ext = store.format.fileExtension
+        let names = "“name p01.\(ext)”, “name p02.\(ext)”…"
+        let place: String
+        switch (store.location, store.folderPerPDF) {
+        case (.sameFolder, true): place = "Each PDF's images go into a new folder next to it, “name (images)”, as \(names)"
+        case (.sameFolder, false): place = "Images are saved next to each PDF, as \(names)"
+        case (.chooseFolder, true): place = "Each PDF's images go into a new folder, “name (images)”, inside the folder you choose, as \(names)"
+        case (.chooseFolder, false): place = "Images are saved straight into the folder you choose, as \(names)"
+        }
+        return place + " Originals are never changed, and existing files are never overwritten."
     }
 
     private var format: some View {
