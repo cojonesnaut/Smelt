@@ -75,7 +75,11 @@ final class CropStore: ObservableObject {
     @Published var anchor: CropSpec.Anchor = .topLeft { didSet { clearOutcomes() } }
     @Published var aspect: CropAspect = .free { didSet { applyAspect() } }
     /// Turns a fixed ratio on its side: 4:3 becomes 3:4.
-    @Published var aspectFlipped = false { didSet { applyAspect() } }
+    @Published var aspectFlipped = false { didSet { if !turning { applyAspect() } } }
+    /// Set while a rotation turns the ratio along with the crop, which it already fits.
+    private var turning = false
+    /// Rotation and flip applied to every image, on top of its own orientation.
+    @Published private(set) var transform: ImageTransform = .identity
     @Published var losslessJPEG = true
     @Published var keepMetadata = true
     @Published var location: OutputLocation = .sameFolder
@@ -94,7 +98,11 @@ final class CropStore: ObservableObject {
         return CropSpec(rect: cropRect, referenceSize: referenceSize, mode: mode, anchor: anchor)
     }
 
-    var canCrop: Bool { !files.isEmpty && !isCropping && spec != nil }
+    /// Something to save: a crop, or a rotation or flip of whole images.
+    var canCrop: Bool { !files.isEmpty && !isCropping && (spec != nil || !transform.isIdentity) }
+
+    /// `file`'s size as shown, rotation and flip applied: the space crop rectangles are drawn in.
+    func shownSize(_ file: CropFile) -> CGSize { transform.size(file.pixelSize) }
 
     var referenceFile: CropFile? { files.first { $0.id == referenceID } }
 
@@ -104,7 +112,7 @@ final class CropStore: ObservableObject {
         switch aspect {
         case .free: return nil
         case .original:
-            guard let size = selectedFile?.pixelSize ?? (referenceSize.width > 0 ? referenceSize : nil),
+            guard let size = selectedFile.map(shownSize) ?? (referenceSize.width > 0 ? referenceSize : nil),
                   size.width > 0, size.height > 0 else { return nil }
             ratio = size.width / size.height
         case .fixed(let w, let h): ratio = CGFloat(w) / CGFloat(h)
@@ -174,10 +182,34 @@ final class CropStore: ObservableObject {
     /// earlier crop no longer apply, so they're cleared.
     func setCrop(_ rect: CGRect, on file: CropFile) {
         if cropRect != rect { cropRect = rect }
-        if referenceSize != file.pixelSize { referenceSize = file.pixelSize }
+        if referenceSize != shownSize(file) { referenceSize = shownSize(file) }
         if referenceID != file.id { referenceID = file.id }
         clearOutcomes()
     }
+
+    /// Rotates or flips every image by `step`. The crop turns with them, staying on the same part of
+    /// the picture, and so does the edge it's anchored to.
+    func turn(_ step: ImageTransform) {
+        if let rect = cropRect, referenceSize.width > 0 {
+            cropRect = step.rect(rect, in: referenceSize)
+            referenceSize = step.size(referenceSize)
+        }
+        let moved = step.unitPoint(x: anchor.x, y: anchor.y)
+        if let match = CropSpec.Anchor.allCases.first(where: { $0.x == moved.x && $0.y == moved.y }), match != anchor {
+            anchor = match
+        }
+        transform = transform.then(step)
+        // A quarter turn stands a fixed ratio on its side (4:3 becomes 3:4). "Original" follows the image.
+        if step.transpose, case .fixed(let w, let h) = aspect, w != h {
+            turning = true
+            aspectFlipped.toggle()
+            turning = false
+        }
+        clearOutcomes()
+    }
+
+    /// Undoes every rotation and flip.
+    func resetTransform() { turn(transform.inverse) }
 
     /// Removes the crop.
     func resetCrop() {
@@ -217,7 +249,7 @@ final class CropStore: ObservableObject {
     /// (as large as the image allows), or, with no crop yet, the largest one centred on the image.
     private func applyAspect() {
         guard let ratio = aspectRatio, let file = selectedFile else { return }
-        let bounds = file.pixelSize
+        let bounds = shownSize(file)
         let width: CGFloat, center: CGPoint
         if let shown = spec?.rect(for: bounds)?.rect {
             width = (shown.width * shown.height * ratio).squareRoot()
@@ -262,22 +294,23 @@ final class CropStore: ObservableObject {
     // MARK: Cropping
 
     func crop() {
-        guard canCrop, let spec else { return }
+        guard canCrop else { return }
         var folder: URL?
         if location == .chooseFolder {
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
             panel.canCreateDirectories = true
-            panel.prompt = "Crop Here"
-            panel.message = "Choose where to save the cropped images."
+            panel.prompt = spec != nil ? "Crop Here" : "Save Here"
+            panel.message = spec != nil ? "Choose where to save the cropped images." : "Choose where to save the images."
             panel.directoryURL = files.first?.url.deletingLastPathComponent()
             guard panel.runModal() == .OK, let chosen = panel.url else { return }
             folder = chosen
         }
         let ids = files.map(\.id)
-        let job = ImageCropJob(items: ImageCropJob.plan(files.map { ($0.url, $0.outputType) }, into: folder),
-                               spec: spec, losslessJPEG: losslessJPEG, keepMetadata: keepMetadata)
+        let suffix = spec != nil ? "cropped" : transform.rotates ? "rotated" : "flipped"
+        let job = ImageCropJob(items: ImageCropJob.plan(files.map { ($0.url, $0.outputType) }, into: folder, suffix: suffix),
+                               spec: spec, transform: transform, losslessJPEG: losslessJPEG, keepMetadata: keepMetadata)
         let reveal = showInFinder, trash = trashOriginals
         isCropping = true
         progress = 0
@@ -299,7 +332,7 @@ final class CropStore: ObservableObject {
                 }
             }
             var problems: [String] = []
-            if !failed.isEmpty { problems.append("Couldn't crop: " + failed.joined(separator: ", ")) }
+            if !failed.isEmpty { problems.append("Couldn't save: " + failed.joined(separator: ", ")) }
             if trash {
                 // Only originals whose cropped copy was written go to the Trash; they leave the list too.
                 var kept: [String] = []
@@ -393,6 +426,7 @@ struct CropPanel: View {
                 HStack {
                     ZoomBar(viewport: viewport)
                     Spacer()
+                    TurnBar()
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 2)
@@ -419,8 +453,63 @@ struct CropPanel: View {
             withAnimation(.easeOut(duration: 0.15)) { store.removeSelected() }
             return .handled
         }
+        .onChange(of: store.transform) { withAnimation(.easeOut(duration: 0.2)) { viewport.fit() } }
         .onAppear { focused = true }
         .simultaneousGesture(TapGesture().onEnded { focused = true })
+    }
+}
+
+/// Rotate and flip buttons below the image. They turn every image in the list, and the crop with them.
+private struct TurnBar: View {
+    @EnvironmentObject private var store: CropStore
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if !store.transform.isIdentity {
+                Text(summary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                button("arrow.uturn.backward", help: "Undo Rotate and Flip") { store.resetTransform() }
+            }
+            button("rotate.left", help: "Rotate Left: turns every image 90° anticlockwise") { store.turn(.rotateLeft) }
+            button("rotate.right", help: "Rotate Right: turns every image 90° clockwise") { store.turn(.rotateRight) }
+            button("arrow.left.and.right.righttriangle.left.righttriangle.right", help: "Flip Horizontal: mirrors every image left to right") {
+                store.turn(.flipHorizontal)
+            }
+            button("arrow.up.and.down.righttriangle.up.righttriangle.down", help: "Flip Vertical: mirrors every image top to bottom") {
+                store.turn(.flipVertical)
+            }
+        }
+        .frame(height: 26)
+    }
+
+    /// "Rotated 90° right", "Flipped horizontally", "Rotated 90° right, flipped"…
+    private var summary: String {
+        // Every transform is a turn, followed by a horizontal flip when it mirrors.
+        let t = store.transform
+        let flipped = t.transpose ? t.flipX == t.flipY : t.flipX != t.flipY
+        let turn = flipped ? t.then(.flipHorizontal) : t
+        let degrees = turn.transpose ? (turn.flipX ? 90 : 270) : (turn.flipX ? 180 : 0)
+        switch (degrees, flipped) {
+        case (0, true): return "Flipped horizontally"
+        case (180, true): return "Flipped vertically"
+        case (90, false): return "Rotated 90° right"
+        case (270, false): return "Rotated 90° left"
+        case (180, false): return "Rotated 180°"
+        case (90, true): return "Rotated 90° right, flipped"
+        default: return "Rotated 90° left, flipped"
+        }
+    }
+
+    private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .regular))
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(IconButtonStyle())
+        .help(help)
     }
 }
 
@@ -463,24 +552,27 @@ private struct CropInfo: View {
 
     private var details: String {
         let size = ByteCountFormatter.string(fromByteCount: file.fileSize, countStyle: .file)
-        return "\(file.formatLabel) · \(Int(file.pixelSize.width)) × \(Int(file.pixelSize.height)) · \(size)"
+        let shown = store.shownSize(file)
+        return "\(file.formatLabel) · \(Int(shown.width)) × \(Int(shown.height)) · \(size)"
     }
 
-    private var fit: (rect: CGRect, clipped: Bool)?? { store.spec.map { $0.rect(for: file.pixelSize) } }
+    private var fit: (rect: CGRect, clipped: Bool)?? { store.spec.map { $0.rect(for: store.shownSize(file)) } }
 
     private var status: String {
         switch file.outcome {
         case .cropped(let rect, let lossless, let clipped):
             var text = "Saved \(Int(rect.width)) × \(Int(rect.height))"
-            if lossless { text += ", cropped losslessly" }
+            if lossless { text += ", losslessly" }
             if clipped { text += ", trimmed to fit this image" }
             return text + "."
         case .outside: return "Not saved: the crop area is outside this image."
-        case .failed: return "Couldn't crop this image."
+        case .failed: return "Couldn't save this image."
         case nil: break
         }
         switch fit {
-        case .none: return "Drag on the image to draw the area to keep. ← and → step through the images."
+        case .none:
+            if !store.transform.isIdentity { return "No crop: each image will be saved whole, turned as shown. Drag to draw an area to keep." }
+            return "Drag on the image to draw the area to keep. ← and → step through the images."
         case .some(.none): return "The crop area is outside this image, so it will be skipped."
         case .some(.some(let fit)):
             let r = fit.rect
@@ -517,7 +609,7 @@ struct CropOptionsPanel: View {
                     otherSizes
                     OptionDivider()
                     OptionToggle(title: "Lossless JPEG", isOn: $store.losslessJPEG,
-                                 on: "JPEGs are cropped without re-encoding, so no quality is lost. To allow this, the crop's edges may move out by up to 15 pixels.",
+                                 on: "JPEGs are cropped, rotated and flipped without re-encoding, so no quality is lost. To allow this, the crop's edges may move by up to 15 pixels.",
                                  off: "JPEGs are cropped exactly and re-encoded at high quality.")
                     OptionDivider()
                     OptionToggle(title: "Keep Metadata", isOn: $store.keepMetadata,
@@ -525,7 +617,7 @@ struct CropOptionsPanel: View {
                                  off: "Camera details, dates, location and other metadata are removed. The colour profile, orientation and resolution are always kept.")
                     OptionDivider()
                     SaveToOption(id: "cropSaveTo", location: $store.location,
-                                 caption: "Saved as “name (cropped)”. Originals are never changed.")
+                                 caption: "Saved as “name (cropped)”, or “(rotated)” or “(flipped)” when there's no crop. Originals are never changed.")
                     OptionDivider()
                     OptionToggle(title: "Trash Originals", isOn: $store.trashOriginals,
                                  on: "After an image is cropped successfully, the original is moved to the Trash.",
@@ -540,7 +632,8 @@ struct CropOptionsPanel: View {
             }
             .scrollIndicators(.never)
 
-            OptionsActionButton(title: "Crop", busyTitle: "Cropping…", busy: store.isCropping,
+            OptionsActionButton(title: store.spec == nil && !store.transform.isIdentity ? "Save" : "Crop",
+                                busyTitle: store.spec == nil ? "Saving…" : "Cropping…", busy: store.isCropping,
                                 progress: store.progress, enabled: store.canCrop) { store.crop() }
         }
     }
@@ -646,19 +739,23 @@ struct CropOptionsPanel: View {
 }
 
 /// "X [ 120  ⇕ ]": a whole-pixel field with stepper arrows; empty and disabled without a value.
-private struct PixelField: View {
+/// A whole-number field with a label, unit and step arrows. Shared with Resize Images.
+struct PixelField: View {
     let label: String
     let value: Int?
+    var unit = "px"
     let onChange: (Int) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(label)
-                .font(.system(size: 14))
-                .foregroundStyle(value == nil ? Theme.mutedText : Theme.text)
-                .frame(width: 18, alignment: .leading)
+            if !label.isEmpty {
+                Text(label)
+                    .font(.system(size: 14))
+                    .foregroundStyle(value == nil ? Theme.mutedText : Theme.text)
+                    .frame(width: 18, alignment: .leading)
+            }
             HStack(spacing: 4) {
                 TextField("", text: $text)
                     .textFieldStyle(.plain)
@@ -666,7 +763,7 @@ private struct PixelField: View {
                     .foregroundStyle(Theme.text)
                     .focused($focused)
                     .onSubmit(commit)
-                Text("px").font(.system(size: 11)).foregroundStyle(Theme.mutedText)
+                Text(unit).font(.system(size: 11)).foregroundStyle(Theme.mutedText)
                 VStack(spacing: 3) {
                     stepButton("arrowtriangle.up.fill", +1)
                     stepButton("arrowtriangle.down.fill", -1)

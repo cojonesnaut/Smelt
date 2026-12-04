@@ -352,12 +352,12 @@ struct CropCanvas: View {
         GeometryReader { geo in
             let _ = sync(size: geo.size)
             let frame = viewport.frame(in: geo.size)
-            let scale = frame.width / file.pixelSize.width
-            let shown = store.spec?.rect(for: file.pixelSize)?.rect
+            let scale = frame.width / store.shownSize(file).width
+            let shown = store.spec?.rect(for: store.shownSize(file))?.rect
             let viewRect = shown.map { Self.toView($0, frame: frame, scale: scale) }
             ZStack(alignment: .topLeading) {
                 image
-                    .frame(width: frame.width, height: frame.height)
+                    .turned(store.transform, to: frame.size)
                     .offset(x: frame.minX, y: frame.minY)
                 if let viewRect, let shown {
                     CropOverlay(image: frame, crop: viewRect, editing: drag != nil,
@@ -413,7 +413,7 @@ struct CropCanvas: View {
     /// properties, never published ones.
     private func sync(size: CGSize) {
         viewport.viewSize = size
-        viewport.imageSize = file.pixelSize
+        viewport.imageSize = store.shownSize(file)
     }
 
     @ViewBuilder private var image: some View {
@@ -429,7 +429,7 @@ struct CropCanvas: View {
     }
 
     private func dragged(_ value: DragGesture.Value, frame: CGRect, scale: CGFloat, shown: CGRect?, viewRect: CGRect?) {
-        let bounds = file.pixelSize
+        let bounds = store.shownSize(file)
         let point = Self.toImage(value.location, frame: frame, scale: scale)
         if drag == nil {
             let start = Self.toImage(value.startLocation, frame: frame, scale: scale)
@@ -576,7 +576,8 @@ struct CropFilmstrip: View {
                 LazyHStack(spacing: 8) {
                     ForEach(store.files) { file in
                         FilmstripThumb(file: file, selected: file.id == store.selectedID,
-                                       fit: store.spec.map { $0.rect(for: file.pixelSize) },
+                                       fit: store.spec.map { $0.rect(for: store.shownSize(file)) },
+                                       transform: store.transform,
                                        onSelect: { store.select(file) },
                                        onRemove: { withAnimation(.easeOut(duration: 0.15)) { store.remove(file) } })
                             .id(file.id)
@@ -600,6 +601,7 @@ private struct FilmstripThumb: View {
     let selected: Bool
     /// How the crop lands on this image: nil when no crop is drawn; `.some(nil)` when it misses the image.
     let fit: (rect: CGRect, clipped: Bool)??
+    let transform: ImageTransform
     let onSelect: () -> Void
     let onRemove: () -> Void
     @State private var hovering = false
@@ -608,6 +610,7 @@ private struct FilmstripThumb: View {
         Group {
             if let thumbnail = file.thumbnail {
                 Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fill)
+                    .turned(transform, to: CGSize(width: 56, height: 56))
             } else {
                 Image(systemName: "photo").foregroundStyle(Theme.mutedText)
             }
@@ -667,4 +670,19 @@ private struct FilmstripThumb: View {
 enum CropStatus {
     static let warning = Color(hex: 0xE8A33D)
     static let done = Color(hex: 0x4BA35B)
+}
+
+extension View {
+    /// Draws this view, laid out as it is before `transform`, turned and mirrored to fill `size`.
+    /// Every transform is a clockwise quarter turn (or none) followed by flips.
+    func turned(_ transform: ImageTransform, to size: CGSize) -> some View {
+        let t = transform
+        // (transpose, flipX, flipY) = a quarter turn right, then flips with x toggled.
+        let flipX = t.transpose ? !t.flipX : t.flipX
+        return self
+            .frame(width: t.transpose ? size.height : size.width, height: t.transpose ? size.width : size.height)
+            .rotationEffect(.degrees(t.transpose ? 90 : 0))
+            .scaleEffect(x: flipX ? -1 : 1, y: t.flipY ? -1 : 1)
+            .frame(width: size.width, height: size.height)
+    }
 }

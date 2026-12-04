@@ -80,6 +80,53 @@ struct JPEGCoefficients {
         }
         return out
     }
+
+    /// The image turned and/or mirrored without decoding, as `jpegtran -rotate/-flip/-transpose` does:
+    /// blocks move to their new places and, within each block, coefficients are transposed and odd
+    /// frequencies negated, so the pixels come out exactly the same, only moved. An edge that ends up
+    /// on the left or top must lie on the MCU grid, since decoders only discard partial blocks at the
+    /// right and bottom. Nil when it doesn't.
+    func transformed(_ t: ImageTransform) -> JPEGCoefficients? {
+        let mcu = mcuPixelSize
+        guard !t.rightEdgeLeads || width % mcu.width == 0, !t.bottomEdgeLeads || height % mcu.height == 0 else { return nil }
+        let swap = t.transpose
+        var out = JPEGCoefficients(width: swap ? height : width, height: swap ? width : height,
+                                   components: components.map {
+                                       .init(id: $0.id, h: swap ? $0.v : $0.h, v: swap ? $0.h : $0.v, quantTable: $0.quantTable)
+                                   })
+        // Transposed coefficients need transposed quantisation tables.
+        out.quantTables = swap ? quantTables.map { $0.map { q in (0..<64).map { q[($0 % 8) * 8 + $0 / 8] } } } : quantTables
+        out.markers = markers
+        out.isProgressive = isProgressive
+        out.layOut()
+
+        // For each coefficient of an output block: where it comes from, and whether it changes sign.
+        var from = [Int](repeating: 0, count: 64), negate = [Bool](repeating: false, count: 64)
+        for row in 0..<8 {
+            for col in 0..<8 {
+                from[row * 8 + col] = swap ? col * 8 + row : row * 8 + col
+                negate[row * 8 + col] = (t.flipX && col % 2 == 1) != (t.flipY && row % 2 == 1)
+            }
+        }
+        for (src, dst) in zip(components, out.components) {
+            for by in 0..<dst.blocksHigh {
+                for bx in 0..<dst.blocksWide {
+                    // Undo the flips (in the turned frame), then the transpose.
+                    let fx = t.flipX ? dst.blocksWide - 1 - bx : bx
+                    let fy = t.flipY ? dst.blocksHigh - 1 - by : by
+                    let (sx, sy) = swap ? (fy, fx) : (fx, fy)
+                    guard sx < src.blocksWide, sy < src.blocksHigh else { continue }
+                    let s = src.coefficients.pointer + (sy * src.blocksWide + sx) * 64
+                    let d = dst.coefficients.pointer + (by * dst.blocksWide + bx) * 64
+                    for k in 0..<64 {
+                        let v = s[from[k]]
+                        d[k] = negate[k] ? 0 &- v : v
+                    }
+                }
+            }
+        }
+        return out
+    }
 }
 
 /// Zeroed storage for coefficients, shared by reference so codecs can work on raw pointers.

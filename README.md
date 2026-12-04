@@ -2,7 +2,7 @@
 
 # Smelt
 
-A small native macOS app that melts files down: it merges, compresses and splits PDFs and turns their pages into images, compresses images, crops batches of images to the same area, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
+A small native macOS app that melts files down: it merges, compresses and splits PDFs and turns their pages into images, compresses, crops, rotates and resizes batches of images, and converts HEIC photos to JPG. Built with SwiftUI and PDFKit, with Liquid Glass controls on macOS 26+. It runs on macOS 14+ as a universal app (Apple Silicon and Intel) of about 5 MB, with no third-party dependencies.
 
 <p align="center"><img src="docs/screenshots/compress-images.png" width="860" alt="Smelt compressing a batch of JPEG, PNG and HEIC images in dark mode"></p>
 
@@ -20,7 +20,7 @@ Or open it once, then go to **System Settings → Privacy & Security** and click
 
 ## Features
 
-Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress, Split, To Images** and **Image Tools → HEIC to JPG, Compress, Crop**.
+Switch tools from the ☰ menu next to the title: **PDF Tools → Merge, Compress, Split, To Images** and **Image Tools → HEIC to JPG, Compress, Crop, Resize**.
 
 - A light/dark switcher in the window; the app follows the system until you choose.
 - A Liquid Glass app icon that adapts to the Default, Dark, Clear and Tinted icon styles.
@@ -98,7 +98,7 @@ Compresses images with the app's own Swift ports of proven open-source optimiser
 
 ### Crop Images
 
-<img src="docs/screenshots/crop-images.png" width="720" alt="Crop Images with a 16:9 crop drawn on a photo and six cropped images in the filmstrip">
+<img src="docs/screenshots/crop-images.png" width="720" alt="Crop Images with a 16:9 crop drawn on a photo, the zoom bar and rotate and flip buttons below it, and six cropped images in the filmstrip">
 
 Crops the same area out of every image in the list: screenshots, scans, frames, photos.
 
@@ -107,12 +107,27 @@ Crops the same area out of every image in the list: screenshots, scans, frames, 
 - **Zoom** with the bar below the image (fit up to 800%), with + and −, or by pinching or ⌘-scrolling over the image; 0 fits it again. Scroll to move around a zoomed image, which shows at full resolution for pixel-exact edges.
 - **Aspect ratio**: Free, Original, 1:1, 4:3, 3:2 or 16:9, turned portrait with the button beside them. Picking a ratio with no crop drawn selects the largest area of that shape.
 - **X, Y, W, H** fields in pixels for exact values.
+- **Rotate and flip** with the buttons below the image: 90° left or right, and mirror horizontally or vertically. Every image turns, and the crop turns with them; the arrow button undoes it all. With no crop drawn, the button reads **Save** and each image is saved whole, turned. Turned images are saved upright, with the EXIF orientation reset, so they look right even in apps that ignore it.
 - **Images of other sizes**: keep the same size in pixels, attached to a corner, an edge or the centre you choose, or cover the same proportion of each image. Badges under the thumbnails show which images the crop will be trimmed to fit, or will miss and skip.
-- **Lossless JPEG** (on by default): JPEGs are cropped without re-encoding, by copying their compressed 8×8 blocks as `jpegtran -crop` does, so no quality is lost. The crop's left and top edges move out to the block grid to allow this, by up to 15 pixels. Turn it off to crop exactly and re-encode at quality 92.
+- **Lossless JPEG** (on by default): JPEGs are cropped, rotated and flipped without re-encoding, by moving their compressed 8×8 blocks as `jpegtran` does, so no quality is lost. To allow this, an edge that ends up on the left or top moves to the block grid, by up to 15 pixels (outwards, or inwards at the image's own edge). Turn it off to crop exactly and re-encode at quality 92.
 - PNG, TIFF and BMP are cropped losslessly too, HEIC is re-encoded at high quality, and WebP becomes JPEG (PNG if transparent). Orientation and the colour profile are kept; HDR gain maps aren't.
 - **Keep Metadata** (on by default): the EXIF size is updated and the embedded thumbnail dropped, so Finder doesn't show the uncropped picture. When off, only orientation, resolution and the colour profile are kept.
-- Saves `name (cropped).ext` next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
+- Saves `name (cropped).ext` (or `(rotated)`, `(flipped)` with no crop) next to the original or in a folder you choose. Originals are never changed, and existing files are never overwritten.
 - **Trash Originals** (off by default): moves each original to the Trash once its cropped copy has been written.
+
+### Resize Images
+
+<img src="docs/screenshots/resize-images.png" width="720" alt="Resize Images with six images resized to a 1920 px long edge">
+
+Resizes a batch of images to one size.
+
+- Add JPEG, PNG, HEIC, WebP, AVIF, BMP or TIFF images by drag and drop, with Add Files, or as a whole folder. Each row shows the size it will come out at, updated as you change the options.
+- **Resize by** the long edge (default), width, height, a percentage, or to fit within a box, keeping each image's shape. Presets: 1080, 1920, 2048 and 3840 px; 25%, 50% and 75%; 1280 × 720, 1920 × 1080 and 3840 × 2160.
+- **Enlarge Smaller Images** (off by default): images already smaller keep their own size. One that keeps its size and format isn't re-encoded: a JPEG is rewritten losslessly, anything else copied.
+- Resampled with a Lanczos filter in linear light, so fine detail and thin bright lines keep their brightness rather than turning darker, as they do when resampling gamma-encoded values.
+- **Format**: the original's (WebP and AVIF become JPEG, or PNG if transparent), JPEG, PNG or HEIC. **Quality** (85 by default) sets JPEG and HEIC; JPEG is encoded with the app's own jpegli encoder.
+- **Keep Metadata** (on by default): the EXIF size is updated and the embedded thumbnail dropped. When off, only orientation, resolution and the colour profile are kept. HDR gain maps aren't kept.
+- Saves `name (resized).ext` next to the original or in a folder you choose; **Trash Originals** and **Show Files in Finder** work as in the other tools. The resize settings are remembered.
 
 ## Build
 
